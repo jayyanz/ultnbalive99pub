@@ -13,8 +13,7 @@
 # the game makes to EA's 3D driver; off unless [nba99] ThrashLog=1) and
 # eacsnd_log.dll (eacsnd_log: logs every call the game makes to EA's sound DLL;
 # off unless [nba99] EacsndLog=1).
-# Tools that are not part of a release (glide2x_log, eacsnd_test) are built to dist/Tools/;
-# 'tools' also runs the 3D sound maths test (eacsnd/test/mixtest.cpp).
+# Tools that are not part of a release (glide2x_log, eacsnd_test) are built to dist/Tools/.
 set -e
 cd "$(dirname "$0")"
 SRC=$(pwd)
@@ -101,7 +100,6 @@ tools() {   # not part of a release
     mkdir -p $T/eacsnd_test   # sound test for our eacsnd.dll (run in the game folder)
     $CC -O2 -std=gnu++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics -Wall -I$SRC/common -static-libgcc -s \
         -o $T/eacsnd_test/sndtest.exe eacsnd/test/sndtest.cpp
-    g++ -O1 -Wall -o $SRC/build/mixtest eacsnd/test/mixtest.cpp && $SRC/build/mixtest   # 3D maths, on this machine
 }
 
 case "${1:-all}" in

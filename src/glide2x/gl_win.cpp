@@ -116,6 +116,44 @@ static WNDPROC g_pass_proc;
 #if NBA99_DEBUG
 static LONG g_focus_logs;
 #endif
+#if NBA99_DEBUG
+/* Debug (0.6.0, Alt-Tab at a 640x480 render): who activates the game window again. Scans the stack
+   for return addresses into loaded code (the dword just after a CALL) and logs them with their module
+   and offset, nearest first. Heuristic: stale values can appear, but the chain into user32 is there. */
+static void focus_stack(const char *what)
+{
+    uint32_t *sp = (uint32_t *)__builtin_frame_address(0);
+    char line[1024];
+    int n = 0, len = 0, i;
+    MEMORY_BASIC_INFORMATION mbi;
+    if (!VirtualQuery(sp, &mbi, sizeof mbi)) return;
+    len = _snprintf(line, sizeof line, "focus: %s, stack:", what);
+    for (i = 0; i < 1024 && n < 24 && len < (int)sizeof line - 80; i++) {
+        uint32_t v;
+        BYTE *c;
+        MEMORY_BASIC_INFORMATION m;
+        char path[MAX_PATH], *base;
+        if ((BYTE *)(sp + i + 1) > (BYTE *)mbi.BaseAddress + mbi.RegionSize) break;
+        v = sp[i];
+        if (v < 0x10000u || !VirtualQuery((void *)(uintptr_t)v, &m, sizeof m)) continue;
+        if (m.State != MEM_COMMIT || !(m.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE))) continue;
+        c = (BYTE *)(uintptr_t)v;
+        if ((uintptr_t)c - (uintptr_t)m.BaseAddress < 6) continue;   /* the bytes before it must be readable */
+        if (!(c[-5] == 0xE8 || (c[-6] == 0xFF && (c[-5] & 0x38) == 0x10) || (c[-2] == 0xFF && (c[-1] & 0x38) == 0x10) ||
+              (c[-3] == 0xFF && (c[-2] & 0x38) == 0x10)))
+            continue;   /* not just after a call */
+        if (!m.AllocationBase || !GetModuleFileNameA((HMODULE)m.AllocationBase, path, sizeof path)) continue;
+        base = strrchr(path, '\\');
+        base = base ? base + 1 : path;
+        len += _snprintf(line + len, sizeof line - len, " %s+0x%lx", base,
+                         (unsigned long)(v - (uint32_t)(uintptr_t)m.AllocationBase));
+        n++;
+    }
+    line[sizeof line - 1] = 0;
+    glog("%s", line);
+}
+#endif
+
 static void focus_log(HWND h, UINT msg, WPARAM wp, LPARAM lp, const WINDOWPOS *before)
 {
 #if NBA99_DEBUG
@@ -150,6 +188,7 @@ static void focus_log(HWND h, UINT msg, WPARAM wp, LPARAM lp, const WINDOWPOS *b
     }
     glog("focus: %s wParam 0x%lx lParam 0x%lx (iconic %d, foreground %s, thread %lu)", n, (unsigned long)wp,
          (unsigned long)lp, IsIconic(h) ? 1 : 0, GetForegroundWindow() == h ? "game" : "other", GetCurrentThreadId());
+    if ((msg == WM_ACTIVATEAPP && wp) || (msg == WM_ACTIVATE && LOWORD(wp))) focus_stack(n);
 #else
     (void)h; (void)msg; (void)wp; (void)lp; (void)before;
 #endif

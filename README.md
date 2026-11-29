@@ -5,9 +5,10 @@ with a 16-bit setup program that no longer runs on 64-bit Windows. This project 
 current PCs without changing any of its files: a launcher and a set of DLLs sit next to the game and fix it
 in memory as it runs.
 
-Release 0.5: the game runs as shipped on Windows 10 and 11, with our own sound driver, fast loading from
+Release 0.6: the game runs as shipped on Windows 10 and 11, with our own sound driver, fast loading from
 network drives, smooth 60 fps matches, modern gamepads with rumble, two roster sets (the shipped rosters
-with Michael Jordan, and EA's patch rosters with the players it left out), and a portable installer.
+with Michael Jordan, and EA's patch rosters with the players it left out), a portable installer, and our
+settings in the game's own menus.
 
 - **Portable installer (0.5):** `NBALive99Setup.exe` builds the game folder from your disc (or an image of
   it) and EA's v1.1 patch. Nothing is written to the registry or outside the folder; to remove the game,
@@ -40,12 +41,18 @@ with Michael Jordan, and EA's patch rosters with the players it left out), and a
   controls. Medium strength by default, with low, high and off, and a strength for each event.
 - **Keys:** Page Down saves a screenshot to `screenshots\` in the game folder; Ctrl+F11 shows or hides the
   frame rate.
-- **Rosters (0.5):** two roster sets, each with its own saves and seasons: the disc's shipped 1998-99 rosters
+- **Rosters (0.5):** two roster sets: the disc's shipped 1998-99 rosters
   with Michael Jordan in place of the Roster Player, and EA's v1.1 patch rosters with 12 players the patch left
   out added as free agents. Each set also has the other set's players as free agents. See [Rosters](#rosters).
+- **Enhanced Options (0.6):** an ENHANCED button on the main menu, next to DETAILS, opens our settings in
+  the game's own style: display mode, resolution, CRT filter and frame rate overlay; roster set; gamepads,
+  dead zone, stick and rumble; sound latency and volume; and the start-up skips. Changes are saved at once.
+  Settings that need a new start offer to restart the game for you. See [Settings](#settings).
+- **Faster start (0.6):** the licence screen and the intro movies are skipped by default, so the main menu
+  is up a few seconds after you start the game. Either can be switched back on.
 - **Settings:** `nba99fix.ini` (the game keeps its own settings in `nba99.ini`).
 
-Later releases are planned to add an in-game options menu, visual options and multiplayer.
+Later releases are planned to add visual options and multiplayer.
 
 **Unofficial.** Not affiliated with or endorsed by Electronic Arts. You need your own copy of the
 game. No EA code, data or art is included in this project or its downloads.
@@ -115,8 +122,12 @@ later adds them).
 | `shipped` | The 1998-99 rosters on the disc, made before the 1998 lockout: no 1998 rookies. Michael Jordan plays for Chicago and the East All-Stars in place of EA's "Roster Player". | `rosters\shipped` |
 | `patch` | EA's v1.1 rosters (February 1999, after the lockout), with the 1998 rookies, plus 12 players the patch left out (below). | `rosters\patch` |
 
-Each set has its own `dbdata`, `origdb` and `saves` folders, so seasons, playoffs and saved rosters in one set
-never touch the other, and "reset rosters" in the game goes back to that set's own starting rosters. Your
+Each set has its own `dbdata` and `origdb` folders and its own current rosters, so trades and edits in one set
+never touch the other, and "reset rosters" in the game goes back to that set's own starting rosters. Saved
+seasons, playoffs and rosters (Files, Load & Save) are shared by both sets **since 0.6**: a save holds its own
+players and teams, so it loads the same with either set. They are in the game's `saves` folder; on the first
+start of 0.6, saves made with 0.5 are moved there from `rosters\shipped\saves` and `rosters\patch\saves` (a
+slot whose number is already used gets the next free number). Your
 game settings (`nba99.ini`), controller settings (`devcfgs.ini`) and the `user` art and speech folders are
 shared by both sets. Both sets offer the 82-game and 50-game seasons; the 50-game schedule is EA's, from the
 v1.1 patch.
@@ -197,7 +208,7 @@ The game then fills the team with its staff players. Two of them, Rob Krajcarski
 their names spelt wrongly in EA's speech files, so the commentators only gave their numbers; a correctly
 named copy of your own speech files fixes that (made at install, nothing shipped).
 
-## Known limitations in 0.5
+## Known limitations in 0.6
 
 - The installer reads a disc's data track only as the first track (as on the NBA Live 99 disc); .mdf/.mds,
   .nrg and other image formats are not read (mount them, or convert them to .iso).
@@ -205,14 +216,16 @@ named copy of your own speech files fixes that (made at install, nothing shipped
 - Screens whose refresh rate is not a multiple of 60 Hz (75, 100, 144 Hz) without G-Sync or FreeSync show
   matches unevenly; set the desktop to 60 or 120 Hz, or turn on variable refresh.
 - Auto replays run at 15 frames a second, as the game was made.
-- EA's licence screen at start waits about 8 seconds unless a key or a pad button is pressed.
+- With the licence screen switched back on (Skip licence screen off), it waits about 8 seconds unless a key
+  or a pad button is pressed.
 - Gamepads: the menus cannot be moved through with the pad (the game's menus are mouse driven; A and B accept
   and go back). Up to four controllers, as the game was made: pads 3 and 4 take the places of the two keyboard
   players. Movement follows the stick in the game's own steps, not fully analogue.
 - Gamepads: tested on an Xbox Wireless Controller; PlayStation, Nintendo, Bluetooth and several pads at once are
   supported but not yet tested on real hardware.
 - The menus themselves are the game's own 640x480 pictures, scaled.
-- The game mixes all its sound to stereo; positioned (3D) sound around surround speakers is not active yet.
+- The game mixes all its sound to stereo (the shipped game has no positioned 3D sounds); on surround
+  speakers it plays from the front left and right.
 - Two rare stops in the game's own code were seen in testing before the 0.5.1 fixes: a hang at the end of a
   playoff run, and one crash during a match. Both came while the game's threads could run out of step, which
   0.5.1 fixes (the Custom Team screen lock-up and the Alt-Tab timing), and neither has been seen since; we
@@ -221,9 +234,28 @@ named copy of your own speech files fixes that (made at install, nothing shipped
 
 ## Settings
 
-Settings are in `nba99fix.ini`; each setting is described there. Releases ship `nba99fix.ini.default`, and
-the launcher makes your `nba99fix.ini` from it on the first start, so copying a newer release over the old
-one keeps your settings. Delete `nba99fix.ini` to go back to the defaults.
+The main settings can be changed in the game: click ENHANCED on the main menu (Game Setup), next to RULES,
+OPTIONS and DETAILS. The first page lists five pages; click a page, then click a setting (its name or its
+box) to step through its values. Each change is saved straight away. The tick or the back arrow (or Esc)
+goes back.
+
+| Page | Settings |
+|---|---|
+| Display | Display mode (full screen or window), resolution, CRT filter, frame rate overlay |
+| Rosters | Roster set (shipped or EA v1.1) |
+| Controls | Gamepads on or off, dead zone, stick (auto, 8-way, raw), rumble strength |
+| Sound | Audio latency, volume |
+| User Interface | Skip intro movies, skip licence screen |
+
+Settings marked `*` take effect when the game starts. When you leave a page after changing one, the game
+asks "Restart now to apply the changes?": the tick closes the game and starts it again with the new
+settings; the cross keeps playing, and the changes apply the next time you start. Dead zone, stick and
+rumble apply at once; the two skips apply at the next start.
+
+All settings, including those not on the pages, are in `nba99fix.ini`; each setting is described there.
+Releases ship `nba99fix.ini.default`, and the launcher makes your `nba99fix.ini` from it on the first start,
+so copying a newer release over the old one keeps your settings. Delete `nba99fix.ini` to go back to the
+defaults. `OptionsMenu=0` in `[nba99]` removes the ENHANCED button.
 
 ## Building
 

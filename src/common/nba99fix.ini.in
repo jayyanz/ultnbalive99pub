@@ -77,6 +77,17 @@
 ; dial-up autodial). 0 (default) leaves the registry as it was; 1 lets the
 ; game write it.
 ;RegistryWrites=0
+; Enhanced Options (0.6.0): an ENHANCED button on the main menu, next to
+; DETAILS, opens our settings (display, rosters, controls, sound, user
+; interface) in the game's own style, and saves them to this file. Settings
+; marked * apply when the game starts again: leaving such a page asks
+; whether to restart now. 1 = on (default), 0 = no button.
+;OptionsMenu=1
+; Skip the EA Sports and intro movies at start (1 = yes, default). Esc
+; skips them too. 0 = play them, as the game was made.
+;SkipIntros=1
+; Skip the licence screen at start (1 = yes, default; 0 = show it).
+;SkipLicence=1
 ; Write logs\nba99core.log (1 = yes; default {LOG})
 ;Log={LOG}
 ; Write logs\timing.log: one line per second with the game clock and frame
@@ -252,20 +263,9 @@
 ;Device=
 ; Master volume in percent (default 100). The game's own sliders work as before.
 ;Volume=100
-; 3D sounds (default speakers): speakers = placed round the listener across the
-; speakers Windows reports (stereo, 4.0, 5.1, 7.1); stereo = left and right
-; only; off = all 3D sounds in the centre. NBA Live 99 itself never uses 3D
-; sounds (it mixes everything to stereo), so this has no effect in the game.
-;Mode3D=speakers
 ; Write logs\eacsnd.log: output device and format, and per minute the serve
-; calls, underruns and 3D voices (1 = yes; default {LOG})
+; calls and underruns (1 = yes; default {LOG})
 ;Log={LOG}
-;@debug
-; Effect log (0 = off, default): logs\effects.log gets one line for every 3D
-; sound the game loads and starts, with its numbers and direction (for the
-; gamepad rumble work).
-;LogEffects=0
-;@end
 
 [input]
 ; Gamepads through SDL3 (needs SDL3.dll next to the game). Any pad SDL knows

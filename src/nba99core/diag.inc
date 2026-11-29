@@ -384,7 +384,9 @@ static BOOL WINAPI h_SetWindowPos(HWND h, HWND after, int x, int y, int cx, int 
 static BOOL WINAPI h_SetForegroundWindow(HWND h)
 {
     void *at = __builtin_return_address(0);
-    BOOL r = o_SetForegroundWindow(h);
+    BOOL r;
+    if (at_refocus_drop((uint32_t)(uintptr_t)at)) return FALSE;   /* the Alt-Tab filter, with the game's caller */
+    r = o_SetForegroundWindow(h);
     if (fw_top(h)) { InterlockedIncrement(&g_fw_logs);
         LOG("focus: SetForegroundWindow(0x%08lx) from %s: %d (thread %lu)", (unsigned long)(uintptr_t)h,
             caller_str(at), r, GetCurrentThreadId()); }

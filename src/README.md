@@ -16,7 +16,7 @@ build time, e.g. `0.1.0 Debug (20261110.1048)`. Output:
   the installer with all of those files built in (see Installer). A release never contains `nba99fix.ini` or any file not on that
   list (the build refuses), so an update cannot overwrite the user's settings.
 - `dist/Tools/glide2x_log/`: the Glide call logger; `dist/Tools/eacsnd_test/sndtest.exe`: sound test for our
-  `eacsnd.dll` (neither is part of a release). `./build.sh tools` also runs `eacsnd/test/mixtest.cpp` (3D maths).
+  `eacsnd.dll` (neither is part of a release).
 - `build/` holds intermediate files only.
 
 | | Main (players) | Debug (testing) |
@@ -24,7 +24,7 @@ build time, e.g. `0.1.0 Debug (20261110.1048)`. Output:
 | Logs (`launcher.log`, `nba99core.log`, `glide2x.log`, `timing.log`, `eacsnd.log`) | off (`Log=1` in a section turns one on) | on |
 | Crash report | none (normal Windows behaviour) | log entry, `crash\nba99_<date>_<time>.txt` and `.dmp`, game closed cleanly, launcher shows where the report is |
 | System report at start (versions of our files, sizes of the game's DLLs, Windows or Wine version, CPUs, RAM, GPUs, displays, nba99fix.ini settings) | no | yes |
-| Diagnostics: `CrashTest`, `CrashDumpFull`, `LogFileOpens`, `ThreadDump`, `WatchAddr`, `ProfileStalls`, `ThrashLog`, `EacsndLog`, `[sound] LogEffects` | compiled out | available |
+| Diagnostics: `CrashTest`, `CrashDumpFull`, `LogFileOpens`, `ThreadDump`, `WatchAddr`, `ProfileStalls`, `ThrashLog`, `EacsndLog` | compiled out | available |
 | Compiler | -O2, stripped | -O1 -g, frame pointers, symbols kept |
 
 Logs go to a folder per game start, `logs\<YYYY-MM-DD_HHMMSS>_<version>_<Main|Debug>_<computer>\`;
@@ -95,8 +95,11 @@ falling back to `3rash\softtria.dll`. A driver name starting with `voodoo` is th
 `THRASH_DRIVERNAME` cannot choose the driver: main (0x402400) deletes it from the environment at start.
 
 The launcher waits for the game to close and logs its exit code (Debug: a crash message). NBA Live 98's restart
-after a settings change (`nba99data\restart.req`) was removed on 22 Nov 2026 (98 leftovers audit); a later
-settings screen brings it back if it needs it.
+after a settings change was removed on 22 Nov 2026 (98 leftovers audit) and **came back in 0.6.0** for the
+Enhanced Options pages: the launcher sets `NBA99_RESTART_OK=1` for the game (the core only offers a restart when
+it is set, so a game started some other way is never left closed), and after the game closes it looks for
+`%TEMP%\NBALive99\restart_<game process id>.req`. The file is always deleted; with exit code 0 the launcher starts
+the game again (new log folder, same checks), otherwise it stops as before.
 
 ## Core (nba99core/nba99core.cpp, nba99core.dll)
 
@@ -123,6 +126,21 @@ settings screen brings it back if it needs it.
   folder, relative) is used, which is also where UserInput_LoadConfig reads `inpdevs.ini` in one of its cases.
   A quoted install root after END, as in the repack's file, is read as the CD folder and a path with spaces
   breaks into several tokens; that only worked because the repack's exe skipped the CD check.
+- **Roster sets and saves (0.5.0; saves shared in 0.6.0):** with `[rosters] Set`, the `dbdata` and `origdb` lines
+  of install.dat point at `rosters\<set>\dbdata` and `origdb`. Up to 0.5.1 `saves` pointed at `rosters\<set>\saves`;
+  since 0.6.0 it stays the game's own `saves`, shared by both sets (a season, playoff or roster
+  save carries PLAYERS, TEAMS, CAREER, TMCAREER, SCHEDULE, TRADELOG and INJURLOG, and every other table, SCHOOLS,
+  LOCATION, RTGXREF, GMRESULT, PLAYSTAT, INJURY and USERS, is byte for byte the same in both sets' origdb).
+  Only `saves\DEFAULT` stays per set: it is the game's current roster (SE_SaveDatabase / SE_LoadDatabase type 3:
+  written by trades_exit, playermodify_toolbarexit, CustomTeam_*, resetpopupbuttonclickfunc and rosters_exit; read
+  by nbalive_loop, mainloop_initstate and SE_QuitGameMode, when a season ends). `save_redirect` serves any path in
+  `saves\DEFAULT` from `rosters\<set>\saves\DEFAULT` in the core's CreateFileA, GetFileAttributesA and
+  FindFirstFileA hooks and in `savemap.inc`'s CopyFileA (NBACopyFile 0x401340), MoveFileA, DeleteFileA,
+  CreateDirectoryA, RemoveDirectoryA and SetFileAttributesA hooks (in front of the speech-in-memory ones). At
+  start, `save_slots_merge` moves 0.5's numbered slots from both sets' `saves` into `saves` (shipped first; a
+  taken number gets the lowest free one: a slot's number is only its folder name, save.dat holds the
+  description, type and date). Wine check: shipped 000, 001 and patch 000, 002 became 000 to 003, and the
+  start-up copy of DEFAULT came from `rosters\patch\saves\DEFAULT`.
 - **Registry:** the exe calls the registry in three places: getregistry3dsetting (HKLM `SOFTWARE\EA Sports\NBA
   Live 99`, "Thrash Driver"; skipped with `3dfx`), getcardtype ("3D Card" and "Thrash Driver"; only for a d3d
   driver) and NET_setautodial (HKCU `Software\Microsoft\Windows\CurrentVersion\Internet Settings`, reads and
@@ -262,7 +280,68 @@ SetForegroundWindow on it (0x54AB21; the paint handler does the same at 0x54A520
 from a background app; on Windows 10/11 they succeed. Now glide2x places the window with HWND_NOTOPMOST
 (`[glide] AlwaysOnTop=0`, default; 1 = top-most as made), and the core's SetForegroundWindow hook drops the calls from
 those two places while another process's window is in the foreground (the start-up call at 0x54A8F9, made while
-the launcher is in front, and calls while the game is in front go through). Debug logs the first 4 dropped.
+the launcher is in front, and calls while the game is in front go through). Debug logs the first 8 dropped.
+**0.6.0:** the calls are also dropped while no window is in the foreground, as for a moment mid Alt-Tab (they went
+through and, when Windows had let the game take the foreground at start, took it straight back). And Debug builds
+now really have the filter: their focus logger (`diag.inc`) wraps the hook, so the hook saw the logger as its
+caller and let every call through; both now use `at_refocus_drop()` with the game's own caller. Found with a Debug
+stack log in glide2x (`focus_stack`: the call chain on each WM_ACTIVATE / WM_ACTIVATEAPP of the game window).
+
+## Enhanced Options (0.6.0: nba99core/optmenu.inc, wcall.inc; [nba99] OptionsMenu)
+
+Our settings in the game's own menus, as 98's Enhanced Options, but built the 99 way: NBA Live 99 makes every
+front-end screen from a text layout (`*.lay`) through its layout manager ("Layman", 0x4C8DF0 and on) and EA's
+controls in `CTRLS.DLL`, and is event driven. Our pages use the same calls, so they look and behave like the game's
+Rules and Options pop-ups. v1.1 exe only; `OptionsMenu=0` turns it off.
+
+- **Button:** ENHANCED, fourth in the row under the main menu (RULES x 53, OPTIONS x 193, DETAILS x 333, ours x 473,
+  all y 381). The game's `gsetup.lay` is served by name (the CreateFileA, GetFileAttributesA and FindFirstFileA
+  hooks) from `%TEMP%\NBALive99\<hash of the game folder>\menu\`, made at start from the game's own file: the
+  three buttons moved and one item added (IDENT `ZNBA99OPT`). Only the disc's file is changed (4933 bytes,
+  SHA-256 `a9a14234...`); any other gives no button and no menu. Layman sorts a layout's items by IDENT and a
+  control's id is its place in that order, so ours sorts last (id 22). `pre_init_gamesetup` creates DETAILS with
+  `Layman_CreateButton` (call at 0x498EAC); that call goes through our thunk, which then creates ours.
+- **Screen:** every front-end state 0 to 0x5A is in use, so ours is 0x5B: `mainloop_initstate`'s range check
+  (0x4CA04B) jumps to our thunk, which runs our pages for 0x5B and passes the rest on unchanged. Our button does
+  what Options does (`ferender_popupenter`, `SetFEState(0x5B)`); leaving does `ferender_popupexit`,
+  `SetFEState(GetPrevFEState())`.
+- **Pages:** a pop-up panel each (our own layouts `NBA99OP<n>.LAY`, written to the same folder): title, red line,
+  back arrow and tick. The first page lists Display, Rosters, Controls, Sound and User Interface and shows the
+  version; the others have rows of the game's label and boxed value. A click on either moves the value on, writes
+  `nba99fix.ini` at once (98's writer: comments kept, a commented-out key switched on in place, written through a
+  `.new` file) and redraws the text. Esc is the back arrow.
+
+| Page | Setting (ini) | Values | Applies |
+|---|---|---|---|
+| Display | Display mode (`[glide] Windowed`), Resolution (`Width`, `Height`), CRT filter (`CRT`), Frame rate overlay (`Overlay`) | full screen, window; auto, then 4:3 sizes from 640 x 480 to 2880 x 2160 (in a window, none taller than the screen); off, auto, sharp, soft; on, off | restart |
+| Rosters | Roster set (`[rosters] Set`) | shipped, EA v1.1 (only the sets installed; NOT INSTALLED when neither is) | restart |
+| Controls | Gamepads (`[input] Gamepads`) | on, off | restart |
+| | Dead zone, Stick, Rumble (`Deadzone`, `Stick`, `Rumble`) | 10 to 30% in 5s; auto, 8-way, raw; off, low, medium, high | at once |
+| Sound | Audio latency, Volume (`[sound] LatencyMs`, `Volume`) | 20, 40, 60, 80 ms; 10 to 100% in 10s | restart |
+| User Interface | Skip intro movies, Skip licence screen (`[nba99] SkipIntros`, `SkipLicence`) | on, off | next start |
+
+- **Restart:** settings marked `*` take effect when the game starts. The core keeps the values the game started
+  with; leaving a page (tick or back) whose `*` settings now differ asks "Restart now to apply the changes?" on a
+  page of ours (the game's own `nbapopup` cannot open over a pop-up: it draws over a picture of the screen below,
+  and our page's controls showed through). Tick: the core writes the request file for the launcher (see Launcher)
+  and quits as Exit Game does (`gsetup_exit(0)`); the launcher starts the game again. Cross: back to the first
+  page, the changes apply at the next start. Not asked when the game was not started by our launcher.
+- **Calling the game:** EA's functions use Watcom's register convention (EAX, EDX, EBX, ECX, then the stack, callee
+  pops). `wcall.inc` has the bridge (`nba99_wcall`) and `WCB`, which makes a register-convention entry point for
+  a C callback (the game calls our button, text and message functions that way).
+- **Tested** (Wine 9.0, 29 Nov 2026): the button, every page, every value written, Esc and back, the restart
+  question with tick (the launcher started the game again with the new settings) and cross, Exit Game afterwards.
+
+## Start-up skips (0.6.0: nba99core/skip_screens.inc; [nba99] SkipIntros, SkipLicence)
+
+Start-up runs front-end states 1 (licence screen, `license_screen` 0x4E8450, returns 2), 2 (the EA Sports and NBA
+movies), 3 (the title screen, which does not wait for a key) and 4 (the main menu). NBA Live 99 has no exit
+credits (View Credits is a button on the quit pop-up), so 98's SkipCredits has nothing to do here.
+- `SkipLicence=1` (default): the call at 0x4CA221 goes to a thunk that answers 2 without showing the screen.
+- `SkipIntros=1` (default): `mov eax, 'easports.mad'` at 0x4CA25A becomes a jump to a thunk that goes past both
+  `play_movie` calls to 0x4CA272, where state 2 carries on. Only on the start-up path: the idle demo also uses
+  state 2 (demo flag `[0x63E690]`, in DL there) and keeps its movies.
+Both are read at start; with both on, the main menu is up about 7 s after the launcher starts (Wine).
 
 ## glide2x.dll (from 98 0.7.19)
 
@@ -358,13 +437,12 @@ DirectSound 3D buffers made from sample sources (up to 64) that the game's decod
 the position from callback 7 and scales it by 1/65536; the listener is never set. Effects played through the
 game's own mixer never reach the DLL (the effect log for 0.4.0 needs an exe hook for those).
 
-## eacsnd.dll on SDL3 (eacsnd/, 0.2.0)
+## eacsnd.dll on SDL3 (eacsnd/, 0.2.0; 3D voices removed in 0.6.0)
 
 Our replacement for EA's `eacsnd.dll`: the same 16 exports, names and ordinals (checked against EA's export table),
 on an SDL3 audio stream, so DirectSound is no longer loaded. Needs `SDL3.dll` (32-bit, SDL 3.2.26, zlib licence,
 `third_party/`, in both releases) next to the exe. Settings `[sound]`: `LatencyMs` (40), `DeviceFrames` (0),
-`Device` (part of a device name; empty = the Windows default, followed when it changes), `Volume` (100),
-`Mode3D` (speakers, stereo, off), `Log`, `LogEffects` (Debug).
+`Device` (part of a device name; empty = the Windows default, followed when it changes), `Volume` (100), `Log`.
 
 - **Stream (as 98):** all mixing happens in `serve()`, which the game calls from its timer (0x56B174) under its sound
   lock. The queue is kept `LatencyMs` ahead with the game's mixer (callback 1), and the game's 100 Hz tick
@@ -374,41 +452,29 @@ on an SDL3 audio stream, so DirectSound is no longer loaded. Needs `SDL3.dll` (3
   is kept). The output is float at the game's rate with the
   device's channel count (up to 8); the game's stereo goes to front left and right; SDL converts to the device.
 - **3D voices:** EA's DLL reports 0x20000 only when DirectSound has hardware 3D buffers; on Windows 11 it has
-  none, so with EA's DLL the game used no 3D voices (logged: caps 0x3E0F, start 0x808, no 3D call). Ours reports
-  0x20000, but the first game run with it (25 Nov 2026, caps 0x23E0F) still started with 0x808 and made no 3D
-  call: caps alone do not turn the 3D voices on, and the game mixes every sound into its own stereo stream.
-  Investigated 25-26 Nov 2026: `snd_init` (0x467BB2) always starts sound in auto mode, `iSNDinit(-1, -1)`, and
-  `iSNDverifymode` (`cmn\sinit.c`) drops the 3D bits in auto mode (0x56A822: `cmp ecx,-1 / jne / xor esi,esi`),
-  so 3D never came on with any DLL or card. Turning that `xor` into nops (an experiment, not kept) made the game
-  start with 0x20808, but it still created no 3D buffer: a sound is only made 3D when its bank header has tag 0x92
-  set to 2 (`iSNDplatformresolve`, `win\sdresolv.c`, 0x5B8207), and none of the 118 sound headers in the court,
-  crowd, front-end, three-point, Venice Beach and commentary-effect banks has that tag. The shipped data has no 3D
-  sounds, so the game's sound stays stereo (with the game's own left/right panning). The 3D path below is kept but
-  not used. Ours keeps up to 63 sources (16-bit mono, written by the game's decoder, callback 8, exactly
-  as EA's DLL asked for them) and 16 voices, mixed in `serve()` after the game's mix: linear resampling at the voice's
-  rate, the game's volume 0..127 as a linear amplitude (EA's table is 20·log10(v/127) in hundredths of a dB),
-  gain changes ramped over 64 frames. Position: callback 7 turns the game's two angles into a direction (EA's
-  DLL scaled it by 1/65536 and passed it to SetPosition; the listener was never set), so it is a unit vector in
-  DirectSound's axes (+x right, +y up, +z ahead) and only the direction counts; distance would follow
-  DirectSound's default rolloff (1/d beyond 1). `eacsnd/mix3d.inc` pans it: layouts with rear speakers (4.0, 5.0,
-  5.1, 6.1, 7.1) get VBAP between the two speakers either side; front-only layouts get a constant-power
-  left/right pan from the sideways component (a sound behind is heard on its side). `Mode3D=stereo` uses the
-  left/right pan on any layout; `Mode3D=off` puts every 3D sound in the centre. Finished voices are stopped and
-  reported to the game (callback 2) from `serve()`, as EA's DLL did after a fill; `stopbuf` also reports, as EA's.
-  Game code is never called while our voice lock is held.
+  none, so with EA's DLL the game used no 3D voices (logged: caps 0x3E0F, start 0x808, no 3D call). 0.2.0 to 0.5
+  reported 0x20000 and had a 3D mixer of its own, but the first game run with it (25 Nov 2026, caps 0x23E0F)
+  still started with 0x808 and made no 3D call. Investigated 25-26 Nov 2026: `snd_init` (0x467BB2) always starts
+  sound in auto mode, `iSNDinit(-1, -1)`, and `iSNDverifymode` (`cmn\sinit.c`) drops the 3D bits in auto mode
+  (0x56A822: `cmp ecx,-1 / jne / xor esi,esi`), so 3D never came on with any DLL or card. Turning that `xor` into
+  nops (an experiment, not kept) made the game start with 0x20808, but it still created no 3D buffer: a sound is
+  only made 3D when its bank header has tag 0x92 set to 2 (`iSNDplatformresolve`, `win\sdresolv.c`, 0x5B8207),
+  and none of the 118 sound headers in the court, crowd, front-end, three-point, Venice Beach and
+  commentary-effect banks has that tag. The shipped data has no 3D sounds, so the game's sound is stereo (with
+  the game's own left/right panning). **0.6.0 removed the 3D mixer** (`mix3d.inc`, its test and `[sound]
+  Mode3D`), as code the game never reaches: the 3D exports now answer as EA's DLL does with no 3D hardware (no
+  0x20000 in the caps, `create3dbuf` 0, `play3d` and `removebuf` -1, `vol`, `rate`, `pos3d` 0; `stopbuf` still
+  reports the voice to the game through callback 2, as EA's). The 0.2.0 mixer is in the git history if a 3D
+  sound ever turns up.
 - **Recording:** `recordstart` -1, `recordpacket` 0, `recordstop` 0, exactly as EA's DLL (never finished by EA).
-- **Not ported from EA's DLL:** the abort callback (3) on errors; ours logs the error (first 200) and returns
+- **Not ported from EA's DLL:** the abort callback (3) on errors; ours logs the error and returns
   the failure value instead of stopping the game.
 - **Logs:** `eacsnd.log` (Debug, or `Log=1`): settings, output devices, device and format, per minute the serve
-  calls, underruns, longest gap between serves, 3D voices started and the most at once. `effects.log` (Debug,
-  `LogEffects=1`): every 3D source loaded (id, the game's two numbers, sample pointer, length, rate) and every 3D
-  sound started (voice, source, rate, volume, loop, the game's angles and the direction in degrees), for the
-  0.4.0 rumble work. Effects the game mixes itself (callback 1) never reach the DLL; logging those needs an exe hook
-  (to do once the call log shows which).
-- **Tests:** `eacsnd/test/mixtest.cpp` (built and run by `./build.sh tools`): panning on every layout, constant
-  power, Mode3D, distance, volume curve, resampling, looping, end of sound, gain ramp. `dist/Tools/eacsnd_test/
-  sndtest.exe` (Windows, in the game folder): version, caps, start, a sound placed front, right, behind and left
-  and circling, the end-of-sound report, and 100 ticks per second of sound.
+  calls, underruns and longest gap between serves. (The Debug-only `effects.log`, `LogEffects=1`, logged 3D
+  sounds; with none in the game it was removed with the 3D mixer in 0.6.0.)
+- **Tests:** `dist/Tools/eacsnd_test/sndtest.exe` (Windows, in the game folder): version, caps (22050 Hz, no 3D),
+  start, a tone through the mixer callback on the left, right and both, the 3D calls failing as EA's DLL with no 3D
+  hardware, and 100 ticks per second of sound.
 - The launcher's version check now includes `eacsnd.dll` (EA's has no version resource, so a release copied
   without it is warned about).
 
@@ -511,7 +577,9 @@ Engine: 0.1 s steps with a big-motor and a buzz-motor strength each, events mix 
 the input thread, no limit on pads; a repeat of the same event for the same player within 150 ms is dropped.
 `[input] Rumble` = off, low (60%), medium (100%, default), high (150%) or a percent up to 200; `[rumble] <key>` =
 percent of that event (0 = off, up to 200). Debug: every event logged; Ctrl+F9 plays the Dunk pattern on every
-pad. Online games (users 4 to 7) never vibrate a pad here (0.8.0).
+pad. Online games (users 4 to 7) never vibrate a pad here (0.8.0). Since 0.6.0 the call sites are hooked whenever
+gamepads are on, whatever the strength (with `Rumble=off` each event returns at once), so the Enhanced Options
+page can switch Rumble on, off or between strengths without a restart (`rumble_reload_strength`).
 
 ## Installer (installer/, NBALive99Setup.exe, 0.5.0 and 0.5.1)
 

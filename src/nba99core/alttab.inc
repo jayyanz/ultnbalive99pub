@@ -75,10 +75,10 @@ static BOOL WINAPI h_IsIconic(HWND h)
 /* Its paint handler does the same (0x54A520). Windows 98 mostly refused     */
 /* these calls from a background app; with a full-screen game window on     */
 /* Windows 10 and 11 they succeed, so Alt-Tab and Task Manager bounced back  */
-/* to the game (29 Nov 2026). Those two calls are dropped while another      */
-/* program's window is in the foreground; the first one at start (0x54A8F9,  */
-/* when the launcher is still in front) and every call while the game is in */
-/* front go through.                                                         */
+/* to the game (29 Nov 2026). Those two calls are dropped unless the game's  */
+/* own window is in the foreground (0.6.0: also when no window is, as for a */
+/* moment mid Alt-Tab); the first one at start (0x54A8F9, when the launcher  */
+/* is still in front) always goes through.                                   */
 /* ------------------------------------------------------------------------- */
 #define AT_REFOCUS_LOOP_RET 0x0054AB28u
 #define AT_REFOCUS_PAINT_RET 0x0054A527u
@@ -86,21 +86,31 @@ typedef BOOL (WINAPI *SetForegroundWindow_fn)(HWND);
 static SetForegroundWindow_fn o_at_SetForegroundWindow;
 static LONG g_at_refocus_logged;
 
+static int g_at_refocus_on;   /* the filter below is on (v1.1 exe, AltTabFix=1) */
+
+/* 1 = drop this SetForegroundWindow from the game. Also used by the Debug build's focus logger
+   (diag.inc), which wraps this hook: there our return address is the logger's, so it asks with
+   the game's own (0.6.0; before, Debug builds never dropped these calls). */
+static int at_refocus_drop(uint32_t at)
+{
+    HWND fg;
+    DWORD pid = 0;
+    if (!g_at_refocus_on || (at != AT_REFOCUS_LOOP_RET && at != AT_REFOCUS_PAINT_RET)) return 0;
+    fg = GetForegroundWindow();
+    /* 0.6.0: also while no window is in front, as for a moment mid Alt-Tab */
+    if (fg && GetWindowThreadProcessId(fg, &pid) && pid == GetCurrentProcessId()) return 0;
+    if (NBA99_DEBUG && InterlockedIncrement(&g_at_refocus_logged) <= 8) {
+        char t[64] = "";
+        if (fg) GetWindowTextA(fg, t, sizeof t);
+        LOG("Alt-Tab: the game's SetForegroundWindow from 0x%08lx dropped (%s%s%s)", (unsigned long)at,
+            fg ? "\"" : "no window in front", t, fg ? "\" is in front" : "");
+    }
+    return 1;
+}
+
 static BOOL WINAPI h_at_SetForegroundWindow(HWND h)
 {
-    uint32_t at = (uint32_t)(uintptr_t)__builtin_return_address(0);
-    if (at == AT_REFOCUS_LOOP_RET || at == AT_REFOCUS_PAINT_RET) {
-        HWND fg = GetForegroundWindow();
-        DWORD pid = 0;
-        if (fg && GetWindowThreadProcessId(fg, &pid) && pid != GetCurrentProcessId()) {
-            if (NBA99_DEBUG && InterlockedIncrement(&g_at_refocus_logged) <= 4) {
-                char t[64] = "";
-                GetWindowTextA(fg, t, sizeof t);
-                LOG("Alt-Tab: the game's SetForegroundWindow from 0x%08lx dropped (\"%s\" is in front)", (unsigned long)at, t);
-            }
-            return FALSE;
-        }
-    }
+    if (at_refocus_drop((uint32_t)(uintptr_t)__builtin_return_address(0))) return FALSE;
     return o_at_SetForegroundWindow(h);
 }
 
@@ -114,5 +124,5 @@ static void alttab_setup(HMODULE exe)
     o_at_SetForegroundWindow = (SetForegroundWindow_fn)iat_hook(exe, "USER32.dll", "SetForegroundWindow",
                                                                 (void *)h_at_SetForegroundWindow);
     if (!o_at_SetForegroundWindow) { o_at_SetForegroundWindow = SetForegroundWindow; LOG("Alt-Tab: SetForegroundWindow import not found"); }
-    else LOG("Alt-Tab: the game no longer takes the focus back while another program is in front");
+    else { g_at_refocus_on = 1; LOG("Alt-Tab: the game no longer takes the focus back while another program is in front"); }
 }

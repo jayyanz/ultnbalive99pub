@@ -302,8 +302,76 @@ static int dir_exists(const char *rel)
 /* Roster sets (0.5.0): rosters\<set>\dbdata, origdb and saves, chosen by [rosters] Set=shipped|patch.
    The game reaches its database and saves only through these three folder names (vpaths) of
    install.dat (stage 5 record, Q1), so a set is switched by the folders written here. With no
-   setting, or the set's folders missing, the game's own dbdata, origdb and saves are used. */
+   setting, or the set's folders missing, the game's own dbdata, origdb and saves are used.
+   0.6.0: the numbered save slots are shared by both sets, in the game's own
+   saves folder. A season, playoff or roster save carries its own players, teams, careers, schedule,
+   trades and injuries; every other table is the same in both sets. Only DEFAULT (the game's current
+   roster: written after trades, player edits, custom teams and resets, read at start and when a
+   season ends; SE_SaveDatabase / SE_LoadDatabase type 3) stays with the set: saves\DEFAULT is served
+   from rosters\<set>\saves\DEFAULT (save_redirect, below, in every file call the game makes on it). */
 static char g_set_dirs[3][40];        /* dbdata, origdb, saves for the chosen set ("" = the game's own) */
+static char g_save_default[48];       /* rosters\<set>\saves\DEFAULT, or "" (no set: nothing redirected) */
+
+/* name -> the set's DEFAULT folder, for "saves\DEFAULT" and anything inside it (relative to the game
+   folder, with or without ".\" or the game folder in front). 1 = redirected into out. */
+static int save_redirect(const char *name, char *out, size_t cap)
+{
+    const char *p = name;
+    size_t n;
+    if (!g_save_default[0] || !name) return 0;
+    n = strlen(g_exe_dir);
+    if (!_strnicmp(p, g_exe_dir, n)) p += n;
+    while (p[0] == '.' && (p[1] == '\\' || p[1] == '/')) p += 2;
+    if (_strnicmp(p, "saves", 5) || (p[5] != '\\' && p[5] != '/')) return 0;
+    if (_strnicmp(p + 6, "default", 7) || (p[13] && p[13] != '\\' && p[13] != '/')) return 0;
+    _snprintf(out, cap, "%s%s%s", g_exe_dir, g_save_default, p + 13);
+    out[cap - 1] = 0;
+    return 1;
+}
+
+/* Move the numbered slots of both sets' old saves folders into the shared one (once: the folders are
+   empty afterwards). A slot keeps its number when that number is free, else takes the lowest free one;
+   nothing in a slot holds its number (save.dat has the description, type and date). */
+static void save_slots_merge(void)
+{
+    static const char *const k_sets[2] = {"shipped", "patch"};
+    char pat[MAX_PATH], src[MAX_PATH], dst[MAX_PATH];
+    int s, moved = 0;
+    _snprintf(dst, sizeof dst, "%ssaves", g_exe_dir);
+    CreateDirectoryA(dst, NULL);
+    for (s = 0; s < 2; s++) {
+        WIN32_FIND_DATAA fd;
+        HANDLE h;
+        _snprintf(pat, sizeof pat, "%srosters\\%s\\saves\\*", g_exe_dir, k_sets[s]);
+        h = FindFirstFileA(pat, &fd);
+        if (h == INVALID_HANDLE_VALUE) continue;
+        do {
+            const char *nm = fd.cFileName;
+            int slot, k;
+            if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || strlen(nm) != 3 || nm[0] < '0' || nm[0] > '9' ||
+                nm[1] < '0' || nm[1] > '9' || nm[2] < '0' || nm[2] > '9')
+                continue;
+            slot = atoi(nm);
+            _snprintf(src, sizeof src, "%srosters\\%s\\saves\\%s", g_exe_dir, k_sets[s], nm);
+            for (k = 0; k < 1000; k++) {
+                int t = (k == 0) ? slot : k - 1;
+                if (k > 0 && t == slot) continue;
+                _snprintf(dst, sizeof dst, "%ssaves\\%03d", g_exe_dir, t);
+                if (GetFileAttributesA(dst) != INVALID_FILE_ATTRIBUTES) continue;
+                if (MoveFileA(src, dst)) {
+                    moved++;
+                    LOG("saves: %s slot %s moved to the shared saves folder as %03d", k_sets[s], nm, t);
+                } else {
+                    LOG("saves: could not move %s to %s (error %lu); it stays with the %s set", src, dst, GetLastError(),
+                        k_sets[s]);
+                }
+                break;
+            }
+        } while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
+    if (moved) LOG("saves: %d slot(s) moved from the roster sets' own saves folders", moved);
+}
 
 static void choose_roster_set(void)
 {
@@ -324,12 +392,16 @@ static void choose_roster_set(void)
             return;
         }
     }
-    for (i = 0; i < 3; i++) _snprintf(g_set_dirs[i], sizeof g_set_dirs[i], "rosters\\%s\\%s", set, k_set_vp[i]);
-    /* the game makes the save slots inside saves, but not saves itself (it only makes .\saves) */
-    _snprintf(p, sizeof p, "%s%s", g_exe_dir, g_set_dirs[2]);
+    for (i = 0; i < 2; i++) _snprintf(g_set_dirs[i], sizeof g_set_dirs[i], "rosters\\%s\\%s", set, k_set_vp[i]);
+    strcpy(g_set_dirs[2], "saves");   /* 0.6.0: the slots are shared (see above) */
+    /* the set's own DEFAULT lives in rosters\<set>\saves (the game makes DEFAULT, not its parent) */
+    _snprintf(p, sizeof p, "%srosters\\%s\\saves", g_exe_dir, set);
     if (!CreateDirectoryA(p, NULL) && GetLastError() != ERROR_ALREADY_EXISTS)
         LOG("rosters: could not make %s (error %lu)", p, GetLastError());
-    LOG("rosters: set %s (%s, %s, %s)", set, g_set_dirs[0], g_set_dirs[1], g_set_dirs[2]);
+    _snprintf(g_save_default, sizeof g_save_default, "rosters\\%s\\saves\\DEFAULT", set);
+    save_slots_merge();
+    LOG("rosters: set %s (%s, %s; save slots in saves, shared by both sets; its current roster in %s)", set,
+        g_set_dirs[0], g_set_dirs[1], g_save_default);
 }
 
 static const char *install_dir_for(int i)
@@ -401,14 +473,21 @@ static int g_log_opens;
 #include "tempbuf.inc"
 #include "spchmem.inc"
 
+static int om_redirect(const char *name, char *out, size_t cap);   /* optmenu.inc: our menu layouts (0.6.0) */
+
 static HANDLE WINAPI h_CreateFileA(LPCSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa,
                                    DWORD disp, DWORD flags, HANDLE tmpl)
 {
     HANDLE h;
     DWORD err;
+    char served[MAX_PATH];
     if (g_install_ready && is_install_dat(name)) {
         LOG("install.dat: game opened %s (access 0x%lx); redirected to %s", name, access, g_install_dat);
         return o_CreateFileA(g_install_dat, access, share, sa, disp, flags, tmpl);
+    }
+    if (om_redirect(name, served, sizeof served) || save_redirect(name, served, sizeof served)) {
+        if (g_log_opens) LOG("open %s: served from %s", name, served);
+        return o_CreateFileA(served, access, share, sa, disp, flags, tmpl);
     }
     if (g_log_opens && name) LOG("open %s (access 0x%lx, disposition %lu, flags 0x%lx)", name, access, disp, flags);
     if ((h = spm_try_open(name, access, disp, flags)) != NULL) {
@@ -446,6 +525,11 @@ static DWORD WINAPI h_GetFileAttributesA(LPCSTR name)
         if (!InterlockedExchange(&logged, 1)) LOG("install.dat: game checked %s; answered from %s", name, g_install_dat);
         return id_GetFileAttributesA(g_install_dat);
     }
+    {
+        char served[MAX_PATH];
+        if (om_redirect(name, served, sizeof served) || save_redirect(name, served, sizeof served))
+            return id_GetFileAttributesA(served);
+    }
     return id_GetFileAttributesA(name);
 }
 
@@ -454,6 +538,11 @@ static HANDLE WINAPI h_FindFirstFileA(LPCSTR name, LPWIN32_FIND_DATAA fd)
     if (g_install_ready && is_install_dat(name)) {
         LOG("install.dat: game looked for %s; answered from %s", name, g_install_dat);
         return id_FindFirstFileA(g_install_dat, fd);
+    }
+    {
+        char served[MAX_PATH];
+        if (om_redirect(name, served, sizeof served) || save_redirect(name, served, sizeof served))
+            return id_FindFirstFileA(served, fd);
     }
     return id_FindFirstFileA(name, fd);
 }
@@ -896,6 +985,11 @@ static HRESULT WINAPI h_DirectDrawCreate(GUID *g, void **out, void *outer)
 #include "pad_input.inc"      /* gamepads through SDL3 (0.4.0) */
 #include "pad_ini.inc"        /* our pad sections in a served inpdevs.ini; menu accept/back (0.4.0) */
 #include "rumble.inc"         /* rumble from the game's named events (0.4.0) */
+#include "sha256.inc"         /* SHA-256 (common): checks the main menu layout before we change it */
+#include "wcall.inc"          /* calls into the game's Watcom code and callbacks it can call (0.6.0) */
+#include "optmenu.inc"        /* Enhanced Options: our settings pages in the game's menus (0.6.0) */
+#include "skip_screens.inc"   /* skip the licence screen and the intro movies (0.6.0) */
+#include "savemap.inc"        /* shared save slots, each roster set's DEFAULT kept apart (0.6.0) */
 
 /* ------------------------------------------------------------------------- */
 /* LoadLibraryA: modules the game loads (the THRASH driver, CTRLS.DLL,       */
@@ -1093,6 +1187,9 @@ static void init(HINSTANCE self)
     pad_setup(exe);
     pad_ini_setup(exe);
     rumble_setup();
+    optmenu_setup();
+    skip_screens_setup();
+    savemap_setup(exe);
 
     g_keep_desktop = ini_int("KeepDesktopMode", 1);
     if (g_keep_desktop) {
