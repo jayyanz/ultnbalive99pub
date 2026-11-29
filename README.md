@@ -5,18 +5,22 @@ with a 16-bit setup program that no longer runs on 64-bit Windows. This project 
 current PCs without changing any of its files: a launcher and a set of DLLs sit next to the game and fix it
 in memory as it runs.
 
-Release 0.4: the game runs as shipped on Windows 10 and 11, with our own sound driver, fast loading from
-network drives, smooth 60 fps matches, and modern gamepads with rumble.
+Release 0.5: the game runs as shipped on Windows 10 and 11, with our own sound driver, fast loading from
+network drives, smooth 60 fps matches, modern gamepads with rumble, two roster sets (the shipped rosters
+with Michael Jordan, and EA's patch rosters with the players it left out), and a portable installer.
 
-- **No installer, no disc, no registry:** a plain copy of the disc's game folder runs. The CD check is
-  skipped in memory, the install paths the game expects are supplied by our core, and the game's registry
-  key is answered from memory. Nothing is written to the registry.
+- **Portable installer (0.5):** `NBALive99Setup.exe` builds the game folder from your disc (or an image of
+  it) and EA's v1.1 patch. Nothing is written to the registry or outside the folder; to remove the game,
+  delete the folder. No disc is needed to play: the CD check is skipped in memory, the install paths the
+  game expects are supplied by our core, and the game's registry key is answered from memory.
 - **Graphics:** the game's own 3dfx driver (EA's `3rash\voodooa.dll`) draws through our Glide 2 replacement
   on Direct3D 11, in borderless full screen at the desktop resolution with the picture centred in 4:3. The 3D
   is drawn at full resolution, including the arena behind the menus. The desktop display mode is never
   changed.
 - **Menus on Windows 10 and 11:** the menu labels show their proper words (Windows 10 and 11 garbled them),
-  and Alt-Tab out of the game and back no longer freezes it.
+  and Alt-Tab out of the game and back no longer freezes it. In 0.5.1 the game window is no longer kept above
+  every other window and no longer pulls itself back in front, so Alt-Tab and Task Manager work while it runs,
+  and the Custom Team screen no longer hangs now and then.
 - **Sound (0.2):** our `eacsnd.dll` replaces EA's DirectSound driver and plays the game's sound through SDL3
   on any output device (stereo, 5.1 or 7.1 outputs), with no DirectSound needed.
 - **Fast loading from network drives (0.3):** drive information is cached, the game's temporary roster files
@@ -36,10 +40,12 @@ network drives, smooth 60 fps matches, and modern gamepads with rumble.
   controls. Medium strength by default, with low, high and off, and a strength for each event.
 - **Keys:** Page Down saves a screenshot to `screenshots\` in the game folder; Ctrl+F11 shows or hides the
   frame rate.
+- **Rosters (0.5):** two roster sets, each with its own saves and seasons: the disc's shipped 1998-99 rosters
+  with Michael Jordan in place of the Roster Player, and EA's v1.1 patch rosters with 12 players the patch left
+  out added as free agents. Each set also has the other set's players as free agents. See [Rosters](#rosters).
 - **Settings:** `nba99fix.ini` (the game keeps its own settings in `nba99.ini`).
 
-Later releases are planned to add the rosters (including the shipped 1998-99 set), an in-game options menu,
-visual options and multiplayer.
+Later releases are planned to add an in-game options menu, visual options and multiplayer.
 
 **Unofficial.** Not affiliated with or endorsed by Electronic Arts. You need your own copy of the
 game. No EA code, data or art is included in this project or its downloads.
@@ -47,43 +53,154 @@ game. No EA code, data or art is included in this project or its downloads.
 ## Requirements
 
 - Windows 10 or 11 (also runs under Wine).
-- An NBA Live 99 for Windows disc (or an image of it).
-- EA's public v1.1 patch for NBA Live 99, `nbalive99patch_english.exe`. The v1.1 `NBAWIN.EXE` is
-  2,488,320 bytes, SHA-256 `3563b929b75379df3d93468d1c957b742f17b2a708098b7cfbeeac3fda51287d`. The launcher
-  refuses the disc's v1.0 exe and changed (no-CD) copies, and says what to do.
+- An NBA Live 99 for Windows disc, or an image of it (.iso, .bin/.cue, .img).
+- EA's public v1.1 patch for NBA Live 99, `nbalive99patch_english.exe` (6,990,336 bytes). The v1.1
+  `NBAWIN.EXE` is 2,488,320 bytes, SHA-256 `3563b929b75379df3d93468d1c957b742f17b2a708098b7cfbeeac3fda51287d`.
+  The launcher refuses the disc's v1.0 exe and changed (no-CD) copies, and says what to do.
 - A graphics card with Direct3D 11.
 
 ## Install
 
+1. Download the installer of a release: **`NBALive99Setup-<version>-Main.exe`** for playing, or the Debug one
+   for testing and bug reports. It carries every file it installs, so it runs on its own from any folder.
+2. Run it and fill in:
+   - the NBA Live 99 disc or a mounted image (found by itself if it is in a drive), or an image file (.iso,
+     .bin, .cue, .img), or a folder holding the game;
+   - EA's v1.1 patch, `nbalive99patch_english.exe` (found by itself if it is next to the installer);
+   - optional: your copies of EA's NBA Live 2000 demo (`NBADEMOG.EXE`) and NBA Live 2001 demo
+     (`nbalive2001demo_english.exe`), for Michael Jordan's own head, face, portrait and arena call (see
+     [Michael Jordan](#michael-jordan); found by themselves if they are next to the installer);
+   - the folder to install to: a new or empty folder (for example `C:\Games\NBA Live 99`);
+   - the roster set to start with (you can change it later, see [Rosters](#rosters)).
+3. Press **Install**. The installer checks the disc and the patch before writing anything, then copies the
+   game, applies the patch, builds both roster sets, adds Michael Jordan's files, and copies our files.
+   Copying from a disc can take a few minutes; the log is in `logs\install.log` in the game folder.
+4. Start the game with **`NBALive99.exe`** in that folder.
+
+**Repair:** run the installer again (the same release or a newer one) and choose the existing game folder:
+the button says Repair. The game
+files and the rosters' starting tables are rebuilt; your saves, seasons, current rosters and settings are kept.
+This also takes in an install made by hand with the steps of releases 0.1 to 0.4 (below): it adds the roster
+sets and Jordan. Give a demo to a repair to add what it makes for Jordan; a repair without a demo keeps what
+an earlier run made from it.
+
+**Uninstall:** delete the game folder. Nothing else was written.
+
+### Installing by hand (fallback)
+
 The disc's `SETUP\ENGLISH\SETUP.EXE` is a 16-bit InstallShield launcher and does not run on 64-bit Windows.
-It is not needed: the disc's `\NBA99\` folder is the complete game, so the install is a copy.
+It is not needed: the disc's `\NBA99\` folder is the complete game, so the install is a copy. Installed this
+way the game uses its own rosters folders (no roster sets and no Jordan; running the installer on the folder
+later adds them).
 
 1. **Copy from the disc** (or the mounted image) the folder `\NBA99\` to a folder of your choice, for example
-   `C:\Games\NBA Live 99`. It holds the folders `3RASH`, `ART`, `CSV`, `DBDATA`, `DITTY`, `MOVIES`, `ORIGDB`,
-   `SONGS`, `SOUND`, `SPEECH` and the files `NBAWIN.EXE`, `CTRLS.DLL`, `EACSND.DLL`, `FONTRES.DLL`,
-   `INPDEVS.INI` and `MOUSE.FSH`. If the disc folder also has `SHLWAPI.DLL` or `WININET.DLL`, do not copy
-   them (they are 1998 Windows files the installer put in the Windows folder).
+   `C:\Games\NBA Live 99`. If the disc folder also has `SHLWAPI.DLL` or `WININET.DLL`, do not copy them
+   (they are 1998 Windows files the installer put in the Windows folder).
 2. **Make the empty folders** the installer would have made, inside the game folder:
    `saves`, `art\ingame\players\user`, `art\frontend\foregrnd\logos\user`, `speech\gamespch\user` and
    `speech\playspch\user`.
-3. **Apply EA's v1.1 patch:** run `nbalive99patch_english.exe` (a 32-bit self-extracting zip, fine on
-   Windows 11) and unzip it into the game folder, replacing the files there, or open it with 7-Zip and
-   extract it into the game folder. Check that `NBAWIN.EXE` is now 2,488,320 bytes.
+3. **Apply EA's v1.1 patch:** open `nbalive99patch_english.exe` with 7-Zip (or run it) and extract it into
+   the game folder, replacing the files there. Check that `NBAWIN.EXE` is now 2,488,320 bytes.
 4. **Keep EA's sound driver:** rename the game's `EACSND.DLL` to `eacsnd_ea.dll`. Our `eacsnd.dll` takes its
-   place; EA's copy is only used by the Debug build's sound log, and renaming it back restores EA's sound.
-5. **Copy our release files** into the game folder: download a release zip (Main for playing, Debug for
-   testing and bug reports) and copy all of its files and folders next to `NBAWIN.EXE`.
-6. Start the game with **`NBALive99.exe`**.
+   place; EA's copy is only used by the Debug build's sound log.
+5. **Copy our release files** into the game folder: everything in the release zip
+   `NBALive99Fix-<version>-Main.zip` (or Debug). Then start the game with `NBALive99.exe`.
 
-Apart from the sound driver in step 4, the game's own files are never changed. The install paths the game
-reads (its `install.dat`) are written as a copy in `%TEMP%\NBALive99\`. To uninstall our files, delete the
-ones you copied in step 5 (and `nba99fix.ini`, `logs\` and `crash\` if they are there), then rename
-`eacsnd_ea.dll` back to `EACSND.DLL`.
+## Rosters
 
-The shipped 1998-99 rosters stay on the disc (`\NBA99\ORIGDB` and `\NBA99\DBDATA`); the patch replaces some
-of the roster tables in `ORIGDB`. A later release explains how to use the shipped rosters as well.
+### The two sets
 
-## Known limitations in 0.4
+| Set | What it is | Folder |
+|---|---|---|
+| `shipped` | The 1998-99 rosters on the disc, made before the 1998 lockout: no 1998 rookies. Michael Jordan plays for Chicago and the East All-Stars in place of EA's "Roster Player". | `rosters\shipped` |
+| `patch` | EA's v1.1 rosters (February 1999, after the lockout), with the 1998 rookies, plus 12 players the patch left out (below). | `rosters\patch` |
+
+Each set has its own `dbdata`, `origdb` and `saves` folders, so seasons, playoffs and saved rosters in one set
+never touch the other, and "reset rosters" in the game goes back to that set's own starting rosters. Your
+game settings (`nba99.ini`), controller settings (`devcfgs.ini`) and the `user` art and speech folders are
+shared by both sets. Both sets offer the 82-game and 50-game seasons; the 50-game schedule is EA's, from the
+v1.1 patch.
+
+Choose the set in `nba99fix.ini`:
+
+```
+[rosters]
+Set=shipped        ; or patch
+```
+
+### Free agents from the other set
+
+Each set has every player of the other set it lacks, as a free agent you can sign:
+
+- the **shipped set** gets the 1998 rookies and signings EA added in the patch, and the 12 players below;
+- the **patch set** gets the players EA's patch took off its rosters (some had retired, some were unsigned
+  or played elsewhere after the lockout), and Michael Jordan.
+
+Each player keeps the details of the set he comes from: EA's ratings, bio and NBA seasons (ours for Jordan and
+the 12). Brian Williams (shipped) and Bison Dele (patch) are the same man, who changed his name in 1998, so
+neither is added to the other set. The art and speech folders are shared, so every player looks and sounds the
+same in both sets.
+
+The installer writes the set you picked there. With no `Set` line, or without the `rosters` folders (an
+install made by hand), the game uses its own `DBDATA`, `ORIGDB` and `SAVES` folders as before. The `rosters`
+folders are made by the installer from your own disc and patch files; nothing of EA's is in our downloads.
+
+### Michael Jordan
+
+The disc's Bulls and East All-Stars carry an unnamed "Roster Player 99", EA's stand-in because Jordan's
+likeness was not licensed for the game. In the shipped set he is Michael Jordan, number 23: his height,
+weight, birth date, college, draft and nickname ("His Airness"), and his 13 NBA seasons from 1984-85 to
+1997-98 on his player card. These are public facts (Basketball-Reference, Stats Crew). EA's ratings for the
+Roster Player are kept as they are.
+
+His face, head and name speech are not in NBA Live 99, so they are made on your machine at install, from
+the game's own files and, if you give them to the installer, your copies of EA's NBA Live 2000 and 2001 demos:
+
+| | Without the demos | With the demo |
+|---|---|---|
+| Head and face | The Create Player head and face that fit him best | NBA Live 2000 demo: his own head (both detail levels), converted to NBA Live 99's head model, and his face texture traced onto it |
+| Menu portrait | The game's silhouette | NBA Live 2000 demo: his portrait, framed like NBA Live 99's |
+| Play-by-play | Reggie Jordan's calls (each says the surname alone) | The same |
+| Arena announcer, plain calls | "Michael Jordan", joined from the same announcer's "Michael" (Michael Stewart) and "Jordan" (Reggie Jordan) | The same |
+| Arena announcer, excited call | "Jordan", from Reggie Jordan's excited call | NBA Live 2001 demo: "Michael ... Jordan", with the arena echo of NBA Live 99's calls |
+
+The demos are checked by size and SHA-256 and read as they are (nothing is unpacked to disk). Jordan is in
+the shipped set's Bulls and East All-Stars; in the patch set he is a free agent (see above), and EA's
+Roster Player stays on the patch set's East All-Stars.
+
+### Players added to the patch set
+
+EA made art and speech for 24 1998-99 players in the v1.1 patch but left them off its rosters: most were
+waived a few days before the patch was finished. The 12 of them who played in the 1998-99 NBA season are
+added to the patch set as free agents, with their real bio, draft and NBA seasons, and ratings fitted to
+EA's own ratings of similar players:
+
+Peter Aluma, Anthony Avent, LaMark Baker, Earl Boykins, William Cunningham, Mark Macon, Mikki Moore,
+Jason Sasser, Jeff Sheppard, Tyson Wheeler, Shammond Williams, Korleone Young.
+
+They use EA's own art and speech from the patch, so they look and sound as EA made them.
+
+### The hidden EA teams
+
+The game has five teams of EA Canada staff, hidden behind an easter egg. To unlock one, create a custom
+team and give it one of these names:
+
+| City | Team |
+|---|---|
+| Hitmen | Coders |
+| Hitmen | Pixels |
+| Hitmen | Idlers |
+| Hitmen | Rebounds |
+| EA | Europals |
+
+The game then fills the team with its staff players. Two of them, Rob Krajcarski and Darrell Olthuis, had
+their names spelt wrongly in EA's speech files, so the commentators only gave their numbers; a correctly
+named copy of your own speech files fixes that (made at install, nothing shipped).
+
+## Known limitations in 0.5
+
+- The installer reads a disc's data track only as the first track (as on the NBA Live 99 disc); .mdf/.mds,
+  .nrg and other image formats are not read (mount them, or convert them to .iso).
 
 - Screens whose refresh rate is not a multiple of 60 Hz (75, 100, 144 Hz) without G-Sync or FreeSync show
   matches unevenly; set the desktop to 60 or 120 Hz, or turn on variable refresh.
@@ -96,6 +213,11 @@ of the roster tables in `ORIGDB`. A later release explains how to use the shippe
   supported but not yet tested on real hardware.
 - The menus themselves are the game's own 640x480 pictures, scaled.
 - The game mixes all its sound to stereo; positioned (3D) sound around surround speakers is not active yet.
+- Two rare stops in the game's own code were seen in testing before the 0.5.1 fixes: a hang at the end of a
+  playoff run, and one crash during a match. Both came while the game's threads could run out of step, which
+  0.5.1 fixes (the Custom Team screen lock-up and the Alt-Tab timing), and neither has been seen since; we
+  believe those fixes cover them. If the game does stop, the Debug release writes a crash report and a log
+  (the `crash` and `logs` folders in the game folder); please attach them to an issue.
 
 ## Settings
 
@@ -127,6 +249,7 @@ user's machine from their own files. See [CONTRIBUTING.md](CONTRIBUTING.md) for 
 |---|---|---|
 | DOSBox Staging CRT shaders crt-hyllian and vga-1080p, ported to HLSL (in `glide2x.dll`) | MIT | `src/third_party/CRT-SHADERS-LICENSE.txt` |
 | SDL 3.2.26 (`SDL3.dll`, used by `eacsnd.dll` for sound and `nba99core.dll` for gamepads and rumble) | zlib | `src/third_party/SDL3-LICENSE.txt` |
+| utkencode and utkdecode by Andrew D'Addesio (MicroTalk encoder and decoder, in `NBALive99Setup.exe`, for Jordan's arena call) | Public domain (Unlicense) | `src/third_party/utkencode/UNLICENSE` |
 
 ## Licence
 

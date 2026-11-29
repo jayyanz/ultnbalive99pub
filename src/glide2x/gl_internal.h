@@ -189,7 +189,7 @@ typedef struct TexEntry {
 
 typedef struct {
     /* config */
-    int cfg_width, cfg_height, cfg_windowed, cfg_vsync, cfg_linear;
+    int cfg_width, cfg_height, cfg_windowed, cfg_vsync, cfg_linear, cfg_ontop;
     int cfg_fps_limit, cfg_log, cfg_dump_frame, cfg_menu_linear, cfg_overlay;
     int cfg_menu_fullres;           /* 99: menus over the full-resolution arena (gl_menulayer.inc) */
     volatile long overlay_toggles;

@@ -72,6 +72,7 @@ static void load_config(void)
     G.cfg_width = cfg_int(ini, "Width", 0);          /* 0 = desktop */
     G.cfg_height = cfg_int(ini, "Height", 0);
     G.cfg_windowed = cfg_int(ini, "Windowed", 0);
+    G.cfg_ontop = cfg_int(ini, "AlwaysOnTop", 0);    /* 0.5.1: the game made its window top-most */
     G.cfg_vsync = cfg_int(ini, "VSync", 0);          /* 0 = own 60 Hz pacing, 1 = vsync */
     G.cfg_fps_limit = cfg_int(ini, "FrameLimit", 60);
     G.cfg_linear = cfg_int(ini, "LinearScaling", 1); /* final upscale filter */

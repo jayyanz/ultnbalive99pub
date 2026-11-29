@@ -37,6 +37,7 @@ static SendMessageA_fn o_SendMessageA;
 static SendNotifyMessageA_fn o_SendNotifyMessageA;
 static HMODULE g_wt_exe;
 static LONG g_wt_direct, g_wt_logged;
+static int g_wt_text_fix;
 
 static int wt_game_proc(WNDPROC p)
 {
@@ -165,10 +166,50 @@ static BOOL WINAPI h_SetWindowTextA(HWND h, LPCSTR text)
     return o_SetWindowTextA(h, text);
 }
 
+/* ------------------------------------------------------------------------- */
+/* Control lookup without a thread switch (ControlLookupFix=1, default)      */
+/*                                                                           */
+/* EACT_GetControlWindow (0x5182F0) asks a front-end control for its data    */
+/* with SendMessageA(control, 0x606). The game's front-end controls belong   */
+/* to its window thread, so from the main thread that send waits for the     */
+/* window thread. On the Custom Team screen, ColourSelector_RefreshSecondary- */
+/* But (0x47F1A0) makes it while holding the game's drawing lock [0x5FD1C4]  */
+/* (taken at 0x47F240); if the window thread is painting a logo control at   */
+/* that moment, EACT_LogoControlProc waits for the same lock (0x51F6C1), and  */
+/* the game hangs for good (seen 29 Nov 2026, ThreadDump log).               */
+/* Every control procedure that handles 0x606 (EACT_TextControlProc,         */
+/* EACT_GenericArtProc, EACT_LogoControlProc) only reads the first field of   */
+/* the control's data and returns it. So a 0x606 to another thread's window  */
+/* whose procedure is game code is answered here, by calling that procedure   */
+/* on the calling thread: same answer, no wait.                              */
+/* ------------------------------------------------------------------------- */
+#define WT_GETCONTROL 0x606
+static int g_wt_lookup_fix;
+static LONG g_wt_lookups;
+
+static int wt_lookup_direct(HWND h, UINT msg, WPARAM wp, LPARAM lp, LRESULT *res)
+{
+    WNDPROC p;
+    if (!g_wt_lookup_fix || msg != WT_GETCONTROL || !h || !IsWindow(h)) return 0;
+    if (GetWindowThreadProcessId(h, NULL) == GetCurrentThreadId()) return 0;   /* same thread: no wait anyway */
+    p = (WNDPROC)GetWindowLongA(h, GWL_WNDPROC);
+    if (!wt_game_proc(p)) return 0;
+    *res = CallWindowProcA(p, h, msg, wp, lp);
+    if (NBA99_DEBUG && InterlockedIncrement(&g_wt_lookups) <= 4) {
+        char cls[32] = "";
+        GetClassNameA(h, cls, sizeof cls);
+        LOG("controls: lookup 0x606 to %s 0x%08lx (window thread) answered on thread %lu by the game's procedure "
+            "0x%08lx: 0x%08lx", cls, (unsigned long)(uintptr_t)h, GetCurrentThreadId(), (unsigned long)(uintptr_t)p,
+            (unsigned long)*res);
+    }
+    return 1;
+}
+
 static LRESULT WINAPI h_SendMessageA(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
     LRESULT r;
-    if (msg == WM_SETTEXT && wt_direct(h, (LPCSTR)lp, &r, "SendMessageA(WM_SETTEXT)")) return r;
+    if (wt_lookup_direct(h, msg, wp, lp, &r)) return r;
+    if (msg == WM_SETTEXT && g_wt_text_fix && wt_direct(h, (LPCSTR)lp, &r, "SendMessageA(WM_SETTEXT)")) return r;
     return o_SendMessageA(h, msg, wp, lp);
 }
 
@@ -183,7 +224,15 @@ static void wintext_setup(HMODULE exe)
 {
     WNDCLASSA wc;
     g_wt_exe = exe;
-    if (!ini_int("WindowTextFix", 1)) { LOG("text: label fix off (WindowTextFix=0)"); return; }
+    g_wt_text_fix = ini_int("WindowTextFix", 1);
+    g_wt_lookup_fix = ini_int("ControlLookupFix", 1);
+    if (!g_wt_text_fix) LOG("text: label fix off (WindowTextFix=0)");
+    if (!g_wt_lookup_fix) LOG("controls: lookup fix off (ControlLookupFix=0)");
+    if (!g_wt_text_fix && !g_wt_lookup_fix) return;
+    o_SendMessageA = (SendMessageA_fn)iat_hook(exe, "USER32.dll", "SendMessageA", (void *)h_SendMessageA);
+    if (!o_SendMessageA) o_SendMessageA = SendMessageA;
+    if (g_wt_lookup_fix) LOG("controls: lookups (0x606) to the window thread's controls answered on the calling thread");
+    if (!g_wt_text_fix) return;
     InitializeCriticalSection(&g_wt_cs);
     memset(&wc, 0, sizeof wc);
     wc.lpfnWndProc = wt_helper_proc;
@@ -193,15 +242,12 @@ static void wintext_setup(HMODULE exe)
     o_CreateWindowExA = (CreateWindowExA_fn)iat_hook(exe, "USER32.dll", "CreateWindowExA", (void *)h_CreateWindowExA);
     if (!o_CreateWindowExA) { o_CreateWindowExA = CreateWindowExA; g_wt_class = 0; }
     o_SetWindowTextA = (SetWindowTextA_fn)iat_hook(exe, "USER32.dll", "SetWindowTextA", (void *)h_SetWindowTextA);
-    o_SendMessageA = (SendMessageA_fn)iat_hook(exe, "USER32.dll", "SendMessageA", (void *)h_SendMessageA);
     o_SendNotifyMessageA = (SendNotifyMessageA_fn)iat_hook(exe, "USER32.dll", "SendNotifyMessageA",
                                                            (void *)h_SendNotifyMessageA);
     LOG("text: front-end labels get the game's own text pointer (SetWindowTextA %s, SendMessageA %s, SendNotifyMessageA %s, "
         "CreateWindowExA %s for the helper windows)",
-        o_SetWindowTextA ? "ok" : "MISSING", o_SendMessageA ? "ok" : "MISSING", o_SendNotifyMessageA ? "ok" : "MISSING",
+        o_SetWindowTextA ? "ok" : "MISSING", o_SendMessageA != SendMessageA ? "ok" : "MISSING", o_SendNotifyMessageA ? "ok" : "MISSING",
         g_wt_class ? "ok" : "MISSING");
     if (!o_SetWindowTextA) o_SetWindowTextA = SetWindowTextA;
-    if (!o_SendMessageA) o_SendMessageA = SendMessageA;
     if (!o_SendNotifyMessageA) o_SendNotifyMessageA = SendNotifyMessageA;
 }
-
