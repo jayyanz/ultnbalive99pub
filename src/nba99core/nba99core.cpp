@@ -299,6 +299,50 @@ static int dir_exists(const char *rel)
     return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY);
 }
 
+/* Roster sets (0.5.0): rosters\<set>\dbdata, origdb and saves, chosen by [rosters] Set=shipped|patch.
+   The game reaches its database and saves only through these three folder names (vpaths) of
+   install.dat (stage 5 record, Q1), so a set is switched by the folders written here. With no
+   setting, or the set's folders missing, the game's own dbdata, origdb and saves are used. */
+static char g_set_dirs[3][40];        /* dbdata, origdb, saves for the chosen set ("" = the game's own) */
+
+static void choose_roster_set(void)
+{
+    static const char *const k_set_vp[3] = {"dbdata", "origdb", "saves"};
+    char set[16], p[MAX_PATH];
+    int i;
+    GetPrivateProfileStringA("rosters", "Set", "", set, sizeof set, g_ini);
+    if (!set[0]) { LOG("rosters: no set chosen ([rosters] Set); the game's own dbdata, origdb and saves are used"); return; }
+    if (_stricmp(set, "shipped") && _stricmp(set, "patch")) {
+        LOG("rosters: Set=%s is not shipped or patch; the game's own dbdata, origdb and saves are used", set);
+        return;
+    }
+    for (i = 0; set[i]; i++) if (set[i] >= 'A' && set[i] <= 'Z') set[i] = (char)(set[i] + 32);
+    for (i = 0; i < 2; i++) {
+        _snprintf(p, sizeof p, "rosters\\%s\\%s", set, k_set_vp[i]);
+        if (!dir_exists(p)) {
+            LOG("rosters: %s is missing; set %s not used (the game's own dbdata, origdb and saves are used)", p, set);
+            return;
+        }
+    }
+    for (i = 0; i < 3; i++) _snprintf(g_set_dirs[i], sizeof g_set_dirs[i], "rosters\\%s\\%s", set, k_set_vp[i]);
+    /* the game makes the save slots inside saves, but not saves itself (it only makes .\saves) */
+    _snprintf(p, sizeof p, "%s%s", g_exe_dir, g_set_dirs[2]);
+    if (!CreateDirectoryA(p, NULL) && GetLastError() != ERROR_ALREADY_EXISTS)
+        LOG("rosters: could not make %s (error %lu)", p, GetLastError());
+    LOG("rosters: set %s (%s, %s, %s)", set, g_set_dirs[0], g_set_dirs[1], g_set_dirs[2]);
+}
+
+static const char *install_dir_for(int i)
+{
+    const char *name = k_install_dirs[i][0];
+    if (g_set_dirs[0][0]) {
+        if (!strcmp(name, "dbdata")) return g_set_dirs[0];
+        if (!strcmp(name, "origdb")) return g_set_dirs[1];
+        if (!strcmp(name, "saves")) return g_set_dirs[2];
+    }
+    return k_install_dirs[i][1];
+}
+
 static void build_install_dat(void)
 {
     char tmpdir[MAX_PATH], own[MAX_PATH], out[4096];
@@ -310,12 +354,13 @@ static void build_install_dat(void)
     _snprintf(own, sizeof own, "%sinstall.dat", g_exe_dir);
     if (GetFileAttributesA(own) != INVALID_FILE_ATTRIBUTES)
         LOG("install.dat: the game folder has its own install.dat; it is not used (the game reads ours)");
+    choose_roster_set();
 #define EMIT(...) do { int _n = _snprintf(out + len, sizeof out - len, __VA_ARGS__); if (_n > 0) len += (size_t)_n; } while (0)
     for (i = 0; i < (int)(sizeof k_install_dirs / sizeof k_install_dirs[0]); i++) {
-        EMIT("HD %-18s%s\r\n", k_install_dirs[i][0], k_install_dirs[i][1]);
-        if (!dir_exists(k_install_dirs[i][1])) {
+        EMIT("HD %-18s%s\r\n", k_install_dirs[i][0], install_dir_for(i));
+        if (!dir_exists(install_dir_for(i))) {
             missing++;
-            LOG("install.dat: folder %s is missing from the game folder (see the README's install steps)", k_install_dirs[i][1]);
+            LOG("install.dat: folder %s is missing from the game folder (see the README's install steps)", install_dir_for(i));
         }
     }
     /* after END: the CD folder (no spaces allowed: tokens are whitespace separated), then the language */

@@ -12,7 +12,8 @@ Reference exe: EA's v1.1 `NBAWIN.EXE`, 2,488,320 bytes, SHA-256 `3563b929...fda5
 build time, e.g. `0.1.0 Debug (20261110.1048)`. Output:
 - `dist/Main/` and `dist/Debug/`: the full file set for the game folder (`NBALive99.exe`, `nba99core.dll`,
   `glide2x.dll`, `eacsnd.dll`, `SDL3.dll`, `SDL3-LICENSE.txt`, `nba99fix.ini.default`, `CRT-SHADERS-LICENSE.txt`; Debug also `3rash\voodoologa.dll` and `eacsnd_log.dll`), plus
-  `dist/NBALive99Fix-<version>-<build>.zip`. A release never contains `nba99fix.ini` or any file not on that
+  `dist/NBALive99Fix-<version>-<build>.zip` (for a hand install), and `dist/NBALive99Setup-<version>-<build>.exe`,
+  the installer with all of those files built in (see Installer). A release never contains `nba99fix.ini` or any file not on that
   list (the build refuses), so an update cannot overwrite the user's settings.
 - `dist/Tools/glide2x_log/`: the Glide call logger; `dist/Tools/eacsnd_test/sndtest.exe`: sound test for our
   `eacsnd.dll` (neither is part of a release). `./build.sh tools` also runs `eacsnd/test/mixtest.cpp` (3D maths).
@@ -218,6 +219,16 @@ message-only helper window of the owning thread (WM_APP messages are never copie
 original). The exe's CreateWindowExA is hooked to make one helper for each thread that creates windows. Debug logs
 the first 8 redirected messages and any passed on unchanged.
 
+### Custom Team screen hang (wintext.inc, ControlLookupFix=1, 0.5.1)
+
+The game hung on the Custom Team screen (29 Nov 2026; ThreadDump log): a deadlock in EA's code. The
+main thread, in ColourSelector_RefreshSecondaryBut (0x47F1A0, from CustomTeam_Init), holds the game's drawing lock
+[0x5FD1C4] (taken at 0x47F240) and calls Layman_GetControlWindow, whose EACT_GetControlWindow (0x5182F0) sends
+0x606 to a control owned by the game's window thread; that thread, painting a logo in EACT_LogoControlProc, waits
+for the same lock (0x51F6C1). Every procedure handling 0x606 (0x51C250, 0x51E830, 0x51F2E0) only returns the first
+field of the control's data, so the hooked SendMessageA answers a 0x606 to another thread's game window by calling
+its procedure with CallWindowProcA on the calling thread. Debug logs the first 4.
+
 ## Alt-Tab in the menus (nba99core/alttab.inc, AltTabFix=1)
 
 Alt-Tab froze the game in the menus (desktop test PC, 22 Nov 2026). Focus log: on Alt-Tab Windows minimised the borderless,
@@ -233,11 +244,25 @@ registered for 0x1C at 0x54AC3C) only sets 0x6E466C to wParam; eacthdlr_activate
 skip event, has no reference in the exe. So losing the focus stops the front end for good.
 
 The core hooks the exe's IsIconic and acts on the one call from ferender_drawframe (return address 0x48779B, v1.1
-exe only): minimised and active, it answers FALSE so the front end keeps drawing; not the active app, it waits 15 ms
-and posts 0x5FE itself, so the window thread sets the skip event and the front end idles until WM_ACTIVATEAPP 1. The
+exe only): minimised and active, it answers FALSE so the front end keeps drawing; not the active app, it waits 15 ms,
+sets the skip event itself and answers TRUE, so the front end goes straight to its wait and idles until
+WM_ACTIVATEAPP 1 (0.5.1; 0.5.0 posted 0x5FE itself and answered the real IsIconic: when the flag went back to 1
+between that post and the game's own check, both posted, an extra answer stayed set, the front end ran one frame
+ahead of the window thread for good and the menus flickered until exit; seen once the window stopped being
+top-most, when Windows sends WM_ACTIVATEAPP 0 and 1 within a millisecond on Alt-Tab). The
 other callers keep the real answer: the window thread (0x54AB0B) calls SetForegroundWindow only when the window is
 not minimised, which must not pull the game back in front of the player; 0x5504A5 is network code. First build
 (IsIconic only) still hung after Alt-Tab back: the main thread had already stopped on 0x6E466C = 0.
+
+**0.5.1, Alt-Tab away and Task Manager (29 Nov 2026).** Alt-Tab could not leave the game, nor Task Manager come up over it or bring up Task Manager. Two
+causes: the game creates its window top-most (WS_EX_TOPMOST, seen in the window list: ex 0x00000008), and glide2x's
+`SetWindowLongA(GWL_EXSTYLE, 0)` does not take a window out of the top-most band; and after every message the
+window thread checks whether the game is the active app (0x54CBB0) and, if not and not minimised, calls
+SetForegroundWindow on it (0x54AB21; the paint handler does the same at 0x54A520). Windows 98 mostly refused these
+from a background app; on Windows 10/11 they succeed. Now glide2x places the window with HWND_NOTOPMOST
+(`[glide] AlwaysOnTop=0`, default; 1 = top-most as made), and the core's SetForegroundWindow hook drops the calls from
+those two places while another process's window is in the foreground (the start-up call at 0x54A8F9, made while
+the launcher is in front, and calls while the game is in front go through). Debug logs the first 4 dropped.
 
 ## glide2x.dll (from 98 0.7.19)
 
@@ -487,6 +512,85 @@ the input thread, no limit on pads; a repeat of the same event for the same play
 `[input] Rumble` = off, low (60%), medium (100%, default), high (150%) or a percent up to 200; `[rumble] <key>` =
 percent of that event (0 = off, up to 200). Debug: every event logged; Ctrl+F9 plays the Dunk pattern on every
 pad. Online games (users 4 to 7) never vibrate a pad here (0.8.0).
+
+## Installer (installer/, NBALive99Setup.exe, 0.5.0 and 0.5.1)
+
+One plain Win32 window (installer.cpp) over an engine shared with the cloud test (inst_engine.inc, inst_fs.inc).
+Imports: kernel32, user32, gdi32, comdlg32, shell32, ole32 (CoTaskMemFree), comctl32 (progress bar) and msvcrt,
+all present in Windows 95/98. Portable: no registry, nothing outside the chosen folder; the log is
+`logs\install.log` there. Released on its own as `dist/NBALive99Setup-<version>-<build>.exe`, beside the zip of
+the same files for a hand install. **Self-contained:** everything it installs is built in as RCDATA by build.sh
+(built last, from the finished release folder): 101 and 102 our roster data files (src/nba99db/out), 103 the list of
+our release files (one name per line), 200 + n the file on line n. So it needs nothing next to it.
+
+- **Checks first, writes after:** the destination is empty or missing (new install) or holds `NBAWIN.EXE`
+  (repair); the source has the files the game needs (k_inst_required); the patch is 6,990,336 bytes with SHA-256
+  `739f383c...0a0f` and unpacks; our release files (k_inst_ours) are built in; the roster data parses.
+- **Sources** (common/isoread.inc, inst_engine.inc src_*): a folder holding `NBA99\NBAWIN.EXE` (a disc in a drive,
+  a mounted image) or `NBAWIN.EXE` itself (the NBA99 folder, an extracted copy); or an image file read directly:
+  .iso (2,048-byte sectors), raw 2,352-byte sectors Mode 1 or Mode 2 Form 1 (.bin, CloneCD .img), raw with 96
+  bytes of subchannel (2,448), or a .cue naming its .bin. The form comes from finding the primary volume
+  descriptor in sector 16.
+- **Unpacking** (common/inflate.inc, zipread.inc): our own deflate decoder and zip reader, every entry checked by
+  CRC-32. Tested against zlib on the patch, the 2000 demo, stored, fixed-Huffman and dynamic streams, and on
+  damaged archives (address sanitiser clean).
+- **Layout** (inst_run): the disc's `\NBA99\` folder without SHLWAPI.DLL and WININET.DLL, EA's EACSND.DLL written
+  as `eacsnd_ea.dll`; the 1998 setup's empty folders; the patch over it (NBAWIN.EXE then checked as v1.1); both
+  roster sets; the file fixes (speechfix.inc, jordanbase.inc); our release files; `nba99fix.ini` from
+  `nba99fix.ini.default` with `[rosters] Set` filled in.
+- **Roster sets:** `rosters\shipped\origdb` = disc ORIGDB + the patch's SEASONA.DBF + nba99_jordan.dat;
+  `rosters\shipped\dbdata` = disc DBDATA + nba99_jordan.dat; `rosters\patch\origdb` = disc ORIGDB + the patch's
+  origdb tables + nba99_cutplayers.dat; `rosters\patch\dbdata` = disc DBDATA with the 11 tables "reset rosters"
+  copies (0x6161AC) taken from that origdb; each set's `saves`. Then the free agent exchange
+  (common/freeagents.inc, reference nba99db/freeagents.py): each set's origdb (and shipped dbdata) gets the
+  other set's players it lacks as free agents (team 29), copied from the user's tables as built so far, with
+  new PLAYERIDs under 1000 (the game numbers its own new players from 1000, SE_GetNextPlayerID 0x4D4A60); then every free agent's ROSTERPOS is renumbered in name order (the game lists free agents by it). The game's own DBDATA and ORIGDB are as EA's patch
+  leaves them (used when no set is chosen).
+- **Repair** (the same run over an install, including one made by the README steps of 0.1.0 to 0.4.0, or the
+  installer run from inside a game folder): game files, origdb folders and our files are rebuilt; DBDATA
+  and the sets' dbdata are kept if they have their tables; saves are never touched; `nba99fix.ini` keeps every
+  setting and only gets `[rosters] Set`. Files are written to `<name>.new` and then renamed over the old one;
+  read-only files (copied off a CD by hand) are cleared first.
+- **Tests:** `installer/test/run_test.sh GAME_FOLDER` (the file fixes) and `installer/test/inst_run_test.sh
+  DISC_NBA99 GAME_FOLDER PATCH_EXE` (the engine on a stand-in disc made from the user's tables and archives:
+  installs from a folder, .iso, .bin/.cue and Mode 2 .img give the same files; the roster sets match the Python
+  reference; repair keeps working tables, saves and settings; wrong inputs stop before anything is written).
+  The test stands in for the built-in files with a folder (inst_test.cpp lists it as the file list).
+
+### Jordan's demo files (0.5.1)
+
+The installer's optional demo fields (`NBADEMOG.EXE`, 34,469,327 bytes, SHA-256 `e0ca86f6...62e9`;
+`nbalive2001demo_english.exe`, 55,632,405 bytes, `906c4937...827f`), checked with the rest before anything is
+written. `inst_jordan` (inst_engine.inc) runs after the file fixes; a failure here is logged and the install goes
+on (Jordan keeps head K, face K and the base speech).
+
+- **2000 demo** (zipread.inc, refpack.inc): `demo/Art/INGAME/PLAYERS/plrdata.viv` and
+  `demo/Art/INGAME/ANIMS/uhigh3r.bin`. **headconv.inc** `hc_convert`: Jordan's demo head into 99's head model at
+  both detail levels (`2MIJORDA.bin`, `3MIJORDA.bin`) and his face texture traced onto it (`0MIJORDA.fsh`, 192x96,
+  our own median-cut quantiser), method in the Jordan doc section 8; reads the install's PLRDATA.VIV, HIGH3R.BIN
+  and MAIN3R.BIN. **jordan2000.inc** `j2k_portrait`: `1MIJORDA.fsh`, 142x139, palette over black, zoomed 1.26
+  from (11.0, 6.2) to 99's framing. All four in `art\ingame\players\update`.
+- **Arena announcer** (jordanspeech.inc `js_build_arena`), always: `speech\gamespch\update\MIJORDA.HDR/.DAT`,
+  three takes in EA's order (attr 2, 1, 0), MicroTalk at 56 kbit/s (third_party/utkencode), the take header of
+  the user's Reggie Jordan take. Attr 1 and 0: "Michael" from Michael Stewart's take and "Jordan" from Reggie
+  Jordan's, cut, shifted and level-matched (k_js_splice), 15 ms crossfade. Attr 2: with the 2001 demo
+  (cabread.inc: the MSZIP cabinet at 183,741; XEARPLHR/XEARNDT banks), `mijordaa` resampled 16 to 22.05 kHz
+  (Kaiser sinc) with our echo (fixed-seed band-passed noise, RT60 2.2 s, wet energy = dry +0.2 dB); without it,
+  the surname alone, cut from Reggie Jordan's own excited take after "Reggie" (JS_FB_CUT_AT, chosen by ear).
+  Inputs checked by size and SHA-256.
+- **Repair:** `[rosters] JordanArt` (demo2000 or base) and `JordanIntro` (demo2001, surname or none) in
+  nba99fix.ini record what was built; a repair without a demo keeps the files an earlier run made from it.
+- **Tests:** `installer/test/jordanspeech_test.cpp` (the arena entry: same bytes on two runs, takes decode) and
+  `inst_run_test.sh ... DEMO2000_EXE DEMO2001_EXE` (heads byte-identical to the approved research heads, the
+  portrait and arena entry as tested, kept by a repair without the demos, wrong demo files refused).
+
+## Roster data (nba99db/, 0.5.0)
+
+Python tools and our own data (public facts and fitted values only): `dbtool.py` (dump, diff, apply, info,
+layout), `build_jordan99.py` and `build_cutplayers99.py` write `out/nba99_jordan.dat` and
+`out/nba99_cutplayers.dat` (NBA99ADD v1, see common/rosterdb.inc). `freeagents.py` (0.5.1) is the free agent
+exchange between the sets, a rule with no data (`dbtool.py exchange`). `test/run_test.sh` checks the C++ applier
+and the C++ exchange (common/freeagents.inc, test/fa_test.cpp) against the Python ones byte for byte. Details in nba99db/README.md.
 
 ## glide2x_log (dist/Tools/glide2x_log)
 

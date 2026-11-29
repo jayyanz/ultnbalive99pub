@@ -341,9 +341,14 @@ int d3d_open(HWND hwnd)
         G.out_h = mi.rcMonitor.bottom - mi.rcMonitor.top;
         SetWindowLongA(hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
         SetWindowLongA(hwnd, GWL_EXSTYLE, 0);
-        SetWindowPos(hwnd, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top, G.out_w, G.out_h,
-                     SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+        /* The game creates its window top-most (WS_EX_TOPMOST); changing the style does not take it out of the
+           top-most band, only SetWindowPos does. Top-most, it covered Task Manager and other windows after
+           Alt-Tab (29 Nov 2026). AlwaysOnTop=1 keeps it as the game made it. */
+        SetWindowPos(hwnd, G.cfg_ontop ? HWND_TOPMOST : HWND_NOTOPMOST, mi.rcMonitor.left, mi.rcMonitor.top, G.out_w,
+                     G.out_h, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
     }
+    if (G.cfg_windowed && !G.cfg_ontop) SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+    glog("window %s", G.cfg_ontop ? "top-most (AlwaysOnTop=1)" : "not top-most (other windows can come in front)");
     compute_layout();
 
     memset(&sd, 0, sizeof sd);

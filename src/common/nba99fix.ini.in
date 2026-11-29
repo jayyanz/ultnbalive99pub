@@ -60,10 +60,18 @@
 ; which shows as garbled words (such as "I"); this gives them the game's own
 ; text, as Windows 98 did. 0 = off.
 ;WindowTextFix=1
-; Alt-Tab in the menus (1 = on, default): Windows minimises the game window
-; when you switch away, and the game's menus then wait for good. 1 keeps the
-; menus drawing while the window is minimised, so the game carries on when
-; you switch back. 0 = off.
+; Custom Team screen hang fix (0.5.1): the game asks its menu controls for their
+; data from its main thread while holding its drawing lock, and the controls'
+; own thread can be waiting for that lock (EA's code; a race seen on modern
+; PCs). The answer is read on the asking thread instead, so neither waits
+; (1 = on, default; 0 = as the game was made).
+;ControlLookupFix=1
+; Alt-Tab (1 = on, default): Windows minimises the game window when you
+; switch away, and the game's menus then wait for good; 1 keeps the menus
+; drawing while the window is minimised, so the game carries on when you
+; switch back. Also (0.5.1): the game no longer pulls itself back in front
+; while another program is in front, so Alt-Tab and Task Manager stay where
+; you put them. 0 = off.
 ;AltTabFix=1
 ; The game writes one value to the registry (it turns off Internet Explorer's
 ; dial-up autodial). 0 (default) leaves the registry as it was; 1 lets the
@@ -110,6 +118,22 @@
 ;WatchAddr=
 ;@end
 
+[rosters]
+; Which roster set the game plays with (0.5.0): shipped = the disc's rosters with
+; Michael Jordan, patch = EA's v1.1 rosters with the 12 players the patch left
+; out. Each set is in its own folder (rosters\shipped, rosters\patch) with its
+; own saves and seasons; the installer sets them up and writes your choice here.
+; With no set, or its folders missing, the game uses its own dbdata, origdb
+; and saves folders, as before 0.5.0.
+;Set=
+; Written by the installer (0.5.1), for its next repair: what Michael Jordan's
+; files were built from. JordanArt: demo2000 (head, face and portrait from the
+; NBA Live 2000 demo) or base (Create Player head and face K). JordanIntro:
+; demo2001 (the NBA Live 2001 demo's call), surname, or none. A repair run
+; without a demo keeps what was built from it. The game does not read these.
+;JordanArt=
+;JordanIntro=
+
 ;@debug
 [thrashlog]
 ; Settings for 3rash\voodoologa.dll (ThrashLog=1 above).
@@ -147,6 +171,10 @@
 ; Run in a normal window instead of borderless full screen (0 = no, default).
 ; In a window, Width/Height also set the window size (default 1280x960).
 ;Windowed=0
+; Keep the game window above every other window (1), as the game made it, or
+; let other windows come in front of it, such as Task Manager or a program you
+; Alt-Tab to (0, default, 0.5.1).
+;AlwaysOnTop=0
 ; 0 = the wrapper paces frames itself (default), 1 = wait for vsync
 ;VSync=0
 ; Frame rate cap used when VSync=0 (default 60)

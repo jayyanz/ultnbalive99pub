@@ -3,8 +3,9 @@
 #   ./build.sh            both builds
 #   ./build.sh main       Main only
 #   ./build.sh debug      Debug only
-# Output: dist/Main/ and dist/Debug/ (complete game-folder file sets: launcher,
-# DLLs, SDL3.dll, nba99fix.ini.default) and dist/NBALive99Fix-<version>-<Main|Debug>.zip.
+# Output per build (Main, Debug): dist/NBALive99Setup-<version>-<build>.exe, the installer, which carries
+# every file it installs; and dist/NBALive99Fix-<version>-<build>.zip, the same files for a hand install
+# (launcher, DLLs, SDL3.dll, nba99fix.ini.default; the installer is not in it), from dist/<build>/.
 # Releases never contain nba99fix.ini: the launcher makes it from
 # nba99fix.ini.default on the first start, so copying a new release over an
 # install keeps the user's settings.
@@ -25,6 +26,7 @@ MAJ=$(echo $VERSION | cut -d. -f1); MIN=$(echo $VERSION | cut -d. -f2); PAT=$(ec
 STAMP=$(date -u +%Y%m%d.%H%M)
 python3 tools/gen_glide_stubs.py glide2x
 python3 tools/gen_thrash_thunks.py thrash_log
+(cd nba99db && python3 build_jordan99.py > /dev/null && python3 build_cutplayers99.py > /dev/null)   # our roster data, built into the installer
 
 build() {   # $1 = Main or Debug
     V=$1
@@ -60,6 +62,21 @@ build() {   # $1 = Main or Debug
     fi
     cp third_party/CRT-SHADERS-LICENSE.txt $O/              # MIT notice for the CRT shaders in glide2x.dll
     python3 tools/make_ini.py common/nba99fix.ini.in $V > $O/nba99fix.ini.default   # never nba99fix.ini (user settings)
+    # The installer, last: everything it installs is built into it (RCDATA 101/102 our roster data,
+    # 103 the list of our release files, 200 + n the file on line n), so it needs nothing next to it.
+    res NBALive99Setup.exe "NBA Live 99 portable installer" 1
+    (cd $O && find . -type f | sed 's|^\./||' | sort) > $B/ourfiles.lst
+    printf '1 24 "%s"\n' "$SRC/installer/installer.manifest" >> $B/NBALive99Setup.exe.rc   # RT_MANIFEST: asInvoker
+    printf '101 RCDATA "%s"\n102 RCDATA "%s"\n103 RCDATA "%s"\n' "$SRC/nba99db/out/nba99_jordan.dat" \
+        "$SRC/nba99db/out/nba99_cutplayers.dat" "$B/ourfiles.txt" >> $B/NBALive99Setup.exe.rc
+    : > $B/ourfiles.txt; N=200
+    while read -r f; do
+        printf '%s\r\n' "$(echo "$f" | tr '/' '\\')" >> $B/ourfiles.txt
+        printf '%d RCDATA "%s"\n' $N "$O/$f" >> $B/NBALive99Setup.exe.rc; N=$((N + 1))
+    done < $B/ourfiles.lst
+    $RC -O coff -o $B/NBALive99Setup.exe.res $B/NBALive99Setup.exe.rc
+    $CC $CF -mwindows -I$SRC/installer -o dist/NBALive99Setup-$VERSION-$V.exe installer/installer.cpp $B/NBALive99Setup.exe.res \
+        -lcomdlg32 -lshell32 -lole32 -lcomctl32
     # Only these files may be in a release: no EA files, no personal art, and never
     # nba99fix.ini (a release that carried it would overwrite the user's settings).
     for f in $(cd $O && find . -type f | sed 's|^\./||'); do
@@ -72,7 +89,7 @@ build() {   # $1 = Main or Debug
     done
     rm -f dist/NBALive99Fix-$VERSION-$V.zip
     (cd $O && zip -q -9 -r ../NBALive99Fix-$VERSION-$V.zip .)
-    echo "$V $VERSION ($STAMP): $(cd $O && find . -type f | sed 's|^\./||' | tr '\n' ' ')"
+    echo "$V $VERSION ($STAMP): NBALive99Setup-$VERSION-$V.exe; zip: $(cd $O && find . -type f | sed 's|^\./||' | tr '\n' ' ')"
 }
 
 tools() {   # not part of a release
