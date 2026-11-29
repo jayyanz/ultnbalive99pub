@@ -79,6 +79,7 @@ static const struct { const char *key; uint8_t step[RUMBLE_STEPS][2]; } g_rv[RV_
 };
 static int g_rv_pct[RV_COUNT];
 static int g_rumble_pct;                     /* master strength, 0 = off */
+static int g_rumble_ready;                   /* call sites hooked and the lock made (0.6.0) */
 static struct {
     uint16_t lo[RUMBLE_QUEUE], hi[RUMBLE_QUEUE];
     int pos, busy, sent;
@@ -303,11 +304,10 @@ static void rumble_tick(void)
     LeaveCriticalSection(&g_rumble_cs);
 }
 
-static void rumble_setup(void)
+/* [input] Rumble: master strength; read at start and again when the options menu changes it (0.6.0) */
+static void rumble_reload_strength(void)
 {
     char v[16];
-    int i, n = 0;
-    if (!g_pad_on) return;
     GetPrivateProfileStringA("input", "Rumble", "medium", v, sizeof v, g_ini);
     /* 28 Nov 2026: the first medium (65%) was too weak on everything; 100% felt like the middle */
     if (!lstrcmpiA(v, "off")) g_rumble_pct = 0;
@@ -317,24 +317,33 @@ static void rumble_setup(void)
     else g_rumble_pct = atoi(v);
     if (g_rumble_pct < 0) g_rumble_pct = 0;
     if (g_rumble_pct > 200) g_rumble_pct = 200;
+}
+
+static void rumble_setup(void)
+{
+    int i, n = 0;
+    if (!g_pad_on) return;
+    rumble_reload_strength();
     for (i = 0; i < RV_COUNT; i++) {
         g_rv_pct[i] = (int)GetPrivateProfileIntA("rumble", g_rv[i].key, 100, g_ini);
         if (g_rv_pct[i] < 0) g_rv_pct[i] = 0;
         if (g_rv_pct[i] > 200) g_rv_pct[i] = 200;
     }
-    if (!g_rumble_pct) { LOG("rumble: off"); return; }
     if (!g_is_v11) { LOG("rumble: not the v1.1 exe; off"); g_rumble_pct = 0; return; }
+    /* 0.6.0: the call sites are hooked whatever the strength, so Rumble can be switched on from the
+       options menu without a restart; with Rumble=off every event returns at once */
     InitializeCriticalSection(&g_rumble_cs);
+    g_rumble_ready = 1;
     for (i = 0; i < (int)(sizeof g_rumble_site / sizeof g_rumble_site[0]); i++) {
         if (rumble_hook_site(g_rumble_site[i].va, g_rumble_fn[g_rumble_site[i].fn], g_rumble_thunk[g_rumble_site[i].fn])) n++;
         else LOG("rumble: call site 0x%08lX not as expected; that event will not vibrate", (unsigned long)g_rumble_site[i].va);
     }
-    LOG("rumble: on at %d%%, %d of %d event call sites hooked", g_rumble_pct, n,
+    LOG("rumble: strength %d%% (0 = off), %d of %d event call sites hooked", g_rumble_pct, n,
         (int)(sizeof g_rumble_site / sizeof g_rumble_site[0]));
 }
 
 /* after SDL is loaded (pad_load) */
 static void rumble_sdl_ready(void)
 {
-    if (g_rumble_pct) *(FARPROC *)&p_RumbleGamepad = GetProcAddress(psdl.dll, "SDL_RumbleGamepad");
+    if (g_rumble_ready) *(FARPROC *)&p_RumbleGamepad = GetProcAddress(psdl.dll, "SDL_RumbleGamepad");
 }

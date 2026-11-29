@@ -30,6 +30,12 @@
  * Both builds wait for the game to close (no window, no CPU use) and log its
  * exit code; the Debug build reports a crash with a message.
  *
+ * Restart (0.6.0): if the options menu asked for a restart (it leaves
+ * %TEMP%\NBALive99\restart_<game process id>.req and quits the way Exit Game
+ * does) and the game exited cleanly, the launcher starts it again with the same
+ * arguments. NBA99_RESTART_OK=1 in the game's environment tells the menu it may
+ * ask; a game started some other way never asks.
+ *
  * Both builds check that nba99core.dll, glide2x.dll and eacsnd.dll carry the
  * same version and build (Main or Debug) as the launcher, and warn if not (EA's
  * own eacsnd.dll, left in place of ours, has no version).
@@ -291,7 +297,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     SIZE_T wrote;
     HANDLE ready;
     FARPROC loadlib;
-    char *s;
+    char *s, marker[MAX_PATH];
     DWORD wr;
     int ini_made;
     (void)inst; (void)prev; (void)cmd; (void)show;
@@ -333,11 +339,15 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     _snprintf(cmdline, sizeof cmdline, "\"%s\" %s %s", exe, args, passthrough_args());
     cmdline[sizeof cmdline - 1] = 0;
 
-    {
+    /* the options menu offers "restart now" only when we are here to start the game again */
+    SetEnvironmentVariableA("NBA99_RESTART_OK", "1");
+
+    for (;;) {
         DWORD code = 0;
         {   /* each game start logs to its own folder (logs\<date>_<time>_<version>_<build>_<PC>) */
+            static int starts;
             char ses[128];
-            nba99_log_session(ses, sizeof ses);
+            if (starts++) nba99_log_session_new(ses, sizeof ses); else nba99_log_session(ses, sizeof ses);
             lg("logs for this start: logs\\%s", ses);
         }
         lg("starting: %s", cmdline);
@@ -408,6 +418,18 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
         CloseHandle(pi.hProcess);
         if (ready) CloseHandle(ready);
         ready = NULL;
+
+        /* restart requested from the options menu: once per request, only after a clean exit */
+        {
+            char tmp[MAX_PATH];
+            GetTempPathA(sizeof tmp, tmp);
+            _snprintf(marker, sizeof marker, "%sNBALive99\\restart_%lu.req", tmp, (unsigned long)pi.dwProcessId);
+            marker[sizeof marker - 1] = 0;
+        }
+        if (!file_exists(marker)) break;
+        DeleteFileA(marker);
+        if (code != 0) { lg("restart requested but the game did not exit cleanly (0x%08lx): not restarted", code); break; }
+        lg("restart requested from the options menu: starting the game again");
     }
     if (g_log != INVALID_HANDLE_VALUE) CloseHandle(g_log);
     return 0;
