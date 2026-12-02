@@ -81,6 +81,7 @@ static void ml_on_read(int buf, int idx)
     int x, y;
     if (!ml_ready()) return;
     if (GetTickCount() - G.swap_tick >= 1000) { ml_ok[idx] = 0; return; }   /* no live 3D */
+    resolve(idx);   /* 0.7.0 MSAA: the resolved frame */
     ID3D11DeviceContext_CopyResource(ctx, (ID3D11Resource *)ml_snap_tex[idx], (ID3D11Resource *)rt_tex[idx]);
     ml_flip ^= 0x0821;
     for (y = 0; y < FB_H; y++)
@@ -128,10 +129,20 @@ static int ml_on_write(int buf, int idx)
     if (NBA99_DEBUG && (ml_n <= 20 || ml_n % 600 == 0))
         glog("menu layer (%ld): %ld pixels changed by the game, %ld drawn as menu, %ld from the full-resolution 3D",
              ml_n, changed, menu, (long)FB_W * FB_H - menu);
-    ID3D11DeviceContext_CopyResource(ctx, (ID3D11Resource *)rt_tex[idx], (ID3D11Resource *)ml_snap_tex[idx]);
+    /* ps_menu writes every pixel (menu or the kept frame); under MSAA it goes straight into the
+       multisampled target, so the copy back is only needed without it */
+    if (G.msaa <= 1) ID3D11DeviceContext_CopyResource(ctx, (ID3D11Resource *)rt_tex[idx], (ID3D11Resource *)ml_snap_tex[idx]);
     u[0] = G.cfg_menu_linear ? 1 : 0;
-    util_pass(ps_menu, rt_rtv[idx], NULL, 0, 0, G.rt_w, G.rt_h, ds_off, ml_srv, ml_snap_srv[idx], smp_point,
-              NULL, NULL, u, NULL);
+    /* 0.7.0 widescreen: the game's picture covers the 4:3 area; the sides keep this frame's arena */
+    if (G.rep) {   /* 0.7.0: the replay screen laid out full width (picture pieces placed per nba99_wsmap.h) */
+        float p0[4] = { G.sy, (float)G.rt_w, 0, 0 };
+        u[2] = 1;
+        util_pass(ps_menu, tgt_rtv(idx), NULL, 0, 0, G.rt_w, G.rt_h, ds_off, ml_srv, ml_snap_srv[idx], smp_point,
+                  NULL, p0, u, NULL);
+    } else
+        util_pass(ps_menu, tgt_rtv(idx), NULL, G.c43_x, 0, G.c43_w, G.rt_h, ds_off, ml_srv, ml_snap_srv[idx], smp_point,
+                  NULL, NULL, u, NULL);
+    mark_drawn();
     G.gpu_newer[buf] = 0;
     return 1;
 }

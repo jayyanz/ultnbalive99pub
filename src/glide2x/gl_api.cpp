@@ -88,12 +88,45 @@ static void load_config(void)
     G.cfg_depth_wrap = cfg_int(ini, "DepthWrap", 1);
     { LARGE_INTEGER f; QueryPerformanceFrequency(&f); G.qpf_hz = f.QuadPart; }
     G.cfg_dump_frame = NBA99_DEBUG ? cfg_int(ini, "DumpFrame", 0) : 0;
+#if NBA99_DEBUG
+    /* 0.7.0 probes: one key for both DLLs, in nba99core's section */
+    G.cfg_probe07 = (int)GetPrivateProfileIntA("nba99", "Probe07", 0, ini);
+    G.cfg_probe07_ms = (int)GetPrivateProfileIntA("nba99", "Probe07Secs", 10, ini) * 1000.0;
+    if (G.cfg_probe07_ms < 1000.0) G.cfg_probe07_ms = 1000.0;
+#endif
     GetPrivateProfileStringA("glide", "Gamma", "1.0", buf, sizeof buf, ini);
     G.cfg_gamma = (float)atof(buf);
     GetPrivateProfileStringA("glide", "CRT", "off", buf, sizeof buf, ini);
     G.cfg_crt = !_stricmp(buf, "auto") || !strcmp(buf, "1") ? 1 : !_stricmp(buf, "sharp") || !strcmp(buf, "2") ? 2 :
                 !_stricmp(buf, "soft") || !strcmp(buf, "3") ? 3 : 0;
     if (G.cfg_gamma <= 0.1f || G.cfg_gamma > 5.0f) G.cfg_gamma = 1.0f;
+    {   /* 0.7.0 texture filtering for 3D (2D always as the game sets it) */
+        static const char *const k[8] = { "original", "point", "bilinear", "trilinear", "af2", "af4", "af8", "af16" };
+        int i;
+        G.cfg_msaa = cfg_int(ini, "MSAA", 4);
+        G.cfg_a2c = cfg_int(ini, "AlphaToCoverage", 0);
+        GetPrivateProfileStringA("glide", "Supersampling", "1", buf, sizeof buf, ini);
+        G.cfg_ss = (float)atof(buf);
+        if (G.cfg_ss != 1.5f && G.cfg_ss != 2.0f && G.cfg_ss != 3.0f && G.cfg_ss != 4.0f) G.cfg_ss = 1.0f;
+        GetPrivateProfileStringA("glide", "Filter", "af16", buf, sizeof buf, ini);
+        G.cfg_filter = FILTER_AF16;
+        for (i = 0; i < 8; i++) if (!_stricmp(buf, k[i])) G.cfg_filter = i;
+    }
+    {   /* 0.7.0 widescreen */
+        GetPrivateProfileStringA("glide", "Widescreen", "on", buf, sizeof buf, ini);
+        G.cfg_ws = !(_stricmp(buf, "off") == 0 || strcmp(buf, "0") == 0);
+        GetPrivateProfileStringA("glide", "WideCap", "21:9", buf, sizeof buf, ini);
+        G.cfg_ws_cap = !strcmp(buf, "16:10") ? 1.6f : !strcmp(buf, "16:9") ? 16.0f / 9.0f :
+                       !strcmp(buf, "21:9") ? 2.4f : 0.0f;   /* 21:9 screens are 2.37 to 2.39 wide */
+        GetPrivateProfileStringA("glide", "WideFrontEnd", "on", buf, sizeof buf, ini);
+        G.cfg_ws_fe = !(_stricmp(buf, "off") == 0 || strcmp(buf, "0") == 0);
+        G.cfg_ws_dim = cfg_int(ini, "WidePauseDim", 50);
+        GetPrivateProfileStringA("glide", "WideHud", "edges", buf, sizeof buf, ini);
+        G.cfg_ws_hud = _stricmp(buf, "centre") != 0 && _stricmp(buf, "center") != 0;
+        G.cfg_hud_probe = NBA99_DEBUG ? cfg_int(ini, "HudProbe", 0) : 0;
+        if (G.cfg_ws_dim < 0) G.cfg_ws_dim = 0;
+        if (G.cfg_ws_dim > 100) G.cfg_ws_dim = 100;
+    }
 }
 
 /* ------------------------------------------------------------------------- */
@@ -542,6 +575,7 @@ void GAPI grBufferSwap(int interval)
     LOCK();
     if (NBA99_DEBUG) tr_swap(interval);
     if (G.open) d3d_swap(interval);
+    PROBE07(probe_swap());
     UNLOCK();
 }
 
@@ -573,6 +607,7 @@ void GAPI grAADrawTriangle(const GrVertex *a, const GrVertex *b, const GrVertex 
     CALLER();
     (void)ab; (void)bc; (void)ca;
     LOCK();
+    PROBE07(probe_aa(PR_AATRI, g_caller));
     if (G.open) tri(a, b, c);
     UNLOCK();
 }
@@ -589,6 +624,7 @@ void GAPI guAADrawTriangleWithClip(const GrVertex *a, const GrVertex *b, const G
 {
     CALLER();
     LOCK();
+    PROBE07(probe_aa(PR_GUAATRI, g_caller));
     if (G.open) tri(a, b, c);
     UNLOCK();
 }
@@ -613,6 +649,7 @@ void GAPI grAADrawLine(const GrVertex *a, const GrVertex *b)
 {
     CALLER();
     LOCK();
+    PROBE07(probe_aa(PR_AALINE, g_caller));
     if (G.open) line(a, b);
     UNLOCK();
 }
@@ -627,7 +664,13 @@ void GAPI grDrawPoint(const GrVertex *p)
     UNLOCK();
 }
 
-void GAPI grAADrawPoint(const GrVertex *p) { grDrawPoint(p); }
+void GAPI grAADrawPoint(const GrVertex *p)
+{
+#if NBA99_DEBUG
+    CALLER(); LOCK(); PROBE07(probe_aa(PR_AAPOINT, g_caller)); UNLOCK();
+#endif
+    grDrawPoint(p);
+}
 
 static void fan(int n, const int *ilist, const GrVertex *verts)
 {
@@ -642,10 +685,10 @@ static void fan(int n, const int *ilist, const GrVertex *verts)
 
 void GAPI grDrawPolygon(int n, const int *ilist, const GrVertex *v) { CALLER(); LOCK(); if (G.open) fan(n, ilist, v); UNLOCK(); }
 void GAPI grDrawPlanarPolygon(int n, const int *ilist, const GrVertex *v) { CALLER(); LOCK(); if (G.open) fan(n, ilist, v); UNLOCK(); }
-void GAPI grAADrawPolygon(int n, const int *ilist, const GrVertex *v) { CALLER(); LOCK(); if (G.open) fan(n, ilist, v); UNLOCK(); }
+void GAPI grAADrawPolygon(int n, const int *ilist, const GrVertex *v) { CALLER(); LOCK(); PROBE07(probe_aa(PR_AAPOLY, g_caller)); if (G.open) fan(n, ilist, v); UNLOCK(); }
 void GAPI grDrawPolygonVertexList(int n, const GrVertex *v) { CALLER(); LOCK(); if (G.open) fan(n, NULL, v); UNLOCK(); }
 void GAPI grDrawPlanarPolygonVertexList(int n, const GrVertex *v) { CALLER(); LOCK(); if (G.open) fan(n, NULL, v); UNLOCK(); }
-void GAPI grAADrawPolygonVertexList(int n, const GrVertex *v) { CALLER(); LOCK(); if (G.open) fan(n, NULL, v); UNLOCK(); }
+void GAPI grAADrawPolygonVertexList(int n, const GrVertex *v) { CALLER(); LOCK(); PROBE07(probe_aa(PR_AAPOLYLIST, g_caller)); if (G.open) fan(n, NULL, v); UNLOCK(); }
 void GAPI guDrawPolygonVertexListWithClip(int n, const GrVertex *v) { CALLER(); LOCK(); if (G.open) fan(n, NULL, v); UNLOCK(); }
 
 /* ------------------------------------------------------------------------- */
@@ -825,6 +868,7 @@ void GAPI grFogMode(FxI32 mode)
     LOCK();
     if (G.cb.inv[3] != (uint32_t)mode) { d3d_flush(); G.cb.inv[3] = mode; G.dirty = 1; }
     if (mode) glog("grFogMode(%ld): fog is not implemented yet", (long)mode);
+    PROBE07(probe_fog(0, mode));
     UNLOCK();
 }
 
@@ -834,10 +878,17 @@ void GAPI grFogColorValue(FxU32 c)
     G.cb.fogColor[0] = ((c >> 16) & 255) / 255.0f;
     G.cb.fogColor[1] = ((c >> 8) & 255) / 255.0f;
     G.cb.fogColor[2] = (c & 255) / 255.0f;
+    PROBE07(probe_fog(1, (FxI32)c));
     UNLOCK();
 }
 
-void GAPI grFogTable(const FxU8 *table) { (void)table; }
+void GAPI grFogTable(const FxU8 *table)
+{
+    (void)table;
+#if NBA99_DEBUG
+    LOCK(); PROBE07(probe_fog(2, 0)); UNLOCK();
+#endif
+}
 
 void GAPI grGammaCorrectionValue(float v)
 {
@@ -871,6 +922,7 @@ void GAPI grTexDownloadMipMap(FxI32 tmu, FxU32 start, FxU32 evenOdd, GrTexInfo *
     if (tmu < 0 || tmu >= NUM_TMUS || !info || !info->data) return;
     LOCK();
     size = tex_mem_required(info->smallLod, info->largeLod, info->aspectRatio, info->format);
+    PROBE07(probe_tex(PR_MIPMAP, info->format, start, size, tmu));
     if (start + size <= TMU_MEM_SIZE && G.tmu_mem[tmu]) {
         /* source data is the levels packed without padding; copy each level to its padded slot */
         const uint8_t *src = (const uint8_t *)info->data;
@@ -893,6 +945,10 @@ void GAPI grTexDownloadMipMap(FxI32 tmu, FxU32 start, FxU32 evenOdd, GrTexInfo *
     UNLOCK();
 }
 
+#if NBA99_DEBUG
+static int g_pr_in_level;   /* probe: grTexDownloadMipMapLevel is calling the partial download */
+#endif
+
 void GAPI grTexDownloadMipMapLevelPartial(FxI32 tmu, FxU32 start, FxI32 thisLod, FxI32 largeLod, FxI32 aspect,
                                           FxI32 format, FxU32 evenOdd, void *data, int first, int last)
 {
@@ -902,6 +958,7 @@ void GAPI grTexDownloadMipMapLevelPartial(FxI32 tmu, FxU32 start, FxI32 thisLod,
     (void)evenOdd;
     if (tmu < 0 || tmu >= NUM_TMUS || !data) return;
     LOCK();
+    PROBE07(probe_tex(g_pr_in_level ? PR_LEVEL : PR_PARTIAL, format, start, tex_mem_required(thisLod, largeLod, aspect, format), tmu));
     for (lod = largeLod; lod < thisLod; lod++) {
         tex_dims(lod, aspect, &w, &h);
         off += tex_level_bytes(w, h, format);
@@ -921,7 +978,13 @@ void GAPI grTexDownloadMipMapLevel(FxI32 tmu, FxU32 start, FxI32 thisLod, FxI32 
 {
     int w, h;
     tex_dims(thisLod, aspect, &w, &h);
+#if NBA99_DEBUG
+    LOCK(); g_pr_in_level++;   /* the lock is recursive: held across the call, so no other thread sees the flag */
     grTexDownloadMipMapLevelPartial(tmu, start, thisLod, largeLod, aspect, format, evenOdd, data, 0, h - 1);
+    g_pr_in_level--; UNLOCK();
+#else
+    grTexDownloadMipMapLevelPartial(tmu, start, thisLod, largeLod, aspect, format, evenOdd, data, 0, h - 1);
+#endif
 }
 
 void GAPI grTexSource(FxI32 tmu, FxU32 start, FxU32 evenOdd, GrTexInfo *info)
@@ -930,6 +993,7 @@ void GAPI grTexSource(FxI32 tmu, FxU32 start, FxU32 evenOdd, GrTexInfo *info)
     (void)evenOdd;
     if (tmu < 0 || tmu >= NUM_TMUS || !info) return;
     LOCK();
+    PROBE07(probe_tex(PR_SOURCE, info->format, start, 0, tmu));
     e = d3d_tex_get(tmu, start, info);
     if (e != G.bound[tmu]) {
         d3d_flush();
@@ -1191,6 +1255,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
              st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
     } else if (reason == DLL_PROCESS_DETACH) {
         glog("unloading%s", reserved ? " (process exit)" : "");
+        PROBE07(probe_exit(reserved ? "at exit" : "at unload"));
         if (!reserved) {
             /* FreeLibrary after the detect pass: release everything */
             win_detach();

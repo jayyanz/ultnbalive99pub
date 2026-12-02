@@ -14,6 +14,7 @@
 #include <dxgi.h>
 #include <stdint.h>
 #include "nba99_build.h"
+#include "nba99_wsmap.h"
 
 NBA99_C_BEGIN
 #define GAPI __stdcall
@@ -176,13 +177,18 @@ typedef struct {
 } GCB;
 
 /* emulated TMU memory and texture cache */
+/* [glide] Filter values (0.7.0) */
+enum { FILTER_ORIGINAL, FILTER_POINT, FILTER_BILINEAR, FILTER_TRILINEAR, FILTER_AF2, FILTER_AF4, FILTER_AF8, FILTER_AF16 };
+
 typedef struct TexEntry {
     int tmu;
     FxU32 addr, size;
     FxI32 smallLod, largeLod, aspect, format;
     int width, height, levels, kind;
     ID3D11Texture2D *tex;
-    ID3D11ShaderResourceView *srv;
+    ID3D11ShaderResourceView *srv;      /* the game's own levels */
+    ID3D11ShaderResourceView *srv_all;  /* 0.7.0: with our generated levels (3D with a filtering mode), NULL = none made */
+    int d3d_levels;                     /* levels in tex (the game's plus generated) */
     uint32_t last_used;
     int valid;
 } TexEntry;
@@ -196,6 +202,10 @@ typedef struct {
     int cfg_step_lock, cfg_display_lock, cfg_depth_wrap;
     int cfg_queue_skip;           /* [glide] QueueSkip (0.7.19) */
     int cfg_pace_log;             /* [glide] PaceLog (0.3.0, Debug) */
+#if NBA99_DEBUG
+    int cfg_probe07;              /* [nba99] Probe07 (0.7.0 probes, Debug; gl_probe.inc) */
+    double cfg_probe07_ms;        /* [nba99] Probe07Secs, in ms */
+#endif
     volatile long shot_req;         /* Page Down presses (0.7.12: screenshot at the next present) */
     int cfg_shots;                  /* [glide] Screenshots */
     volatile long trace_req;        /* Ctrl+F10 presses (Debug: trace the next frame's draws) */
@@ -204,16 +214,39 @@ typedef struct {
     int step_lock_on;                /* step lock active for the last frame */   /* Ctrl+F11 presses seen by the window procedure */
     float cfg_gamma;
     int cfg_crt;                /* CRT filter: 0 off, 1 auto, 2 sharp, 3 soft */
+    int cfg_filter;             /* 0.7.0 [glide] Filter for 3D: FILTER_* (2D always keeps the game's) */
+    int phase3d;                /* 0.7.0: current draws are 3D that our filtering applies to */
+    int cfg_msaa;               /* 0.7.0 [glide] MSAA: samples asked for (0/1 off, 2, 4, 8) */
+    int cfg_a2c;                /* 0.7.0 [glide] AlphaToCoverage (alpha-tested 3D under MSAA) */
+    float cfg_ss;               /* 0.7.0 [glide] Supersampling factor (1, 1.5, 2, 3, 4) */
+    int msaa;                   /* samples in use (1 = off) */
+    float ss;                   /* supersampling in use (1 = off; always 1 with the CRT filter) */
+    int cfg_ws;                 /* 0.7.0 [glide] Widescreen (Hor+ 3D at the window's aspect) */
+    float cfg_ws_cap;           /* 0.7.0 [glide] WideCap: widest aspect drawn, 0 = the window's */
+    int cfg_ws_fe;              /* 0.7.0 [glide] WideFrontEnd: the menus' 3D arena wide too */
+    int cfg_ws_dim;             /* 0.7.0 [glide] WidePauseDim: % brightness of the kept match frame */
+    int cfg_ws_hud;             /* 0.7.0 [glide] WideHud: edges (default) = the match HUD at the screen edges; centre = in the 4:3 area */
+    int cfg_hud_probe;          /* 0.7.0 Debug [glide] HudProbe=1: log each new match HUD piece and take a screenshot */
+    int ws_on;                  /* the target is wider than 4:3 */
+    float ws_r;                 /* rt_w / c43_w (1 when off) */
+    int c43_x, c43_w;           /* the centred 4:3 area of the target, in target pixels */
+    float sx43;                 /* Glide pixels -> target pixels in the 4:3 layer */
+    int ws_layer;               /* current draws are in the wide layer */
+    int frame_wide;             /* something was drawn in the wide layer since the last swap */
+    int last_match;             /* the last swapped frame was a match frame */
+    int ws_over;                /* fe_over_match as last seen */
+    volatile int rep;           /* the instant replay screen is laid out full width (core's ws_replay) */
+    int wv_x, wv_y, wv_w, wv_h; /* the whole shown picture (with its wide sides), for the mouse */
     DWORD swap_tick;            /* GetTickCount() of the last buffer swap (the 3D arena swaps; the menus alone do not) */
 
     /* window / device */
     HWND hwnd;
     int open;
     int out_w, out_h;               /* swap chain size */
-    int rt_w, rt_h;                 /* internal render target size (4:3) */
+    int rt_w, rt_h;                 /* internal render target size (4:3, or the window's shape: widescreen) */
     int view_x, view_y, view_w, view_h;
     int pic_x, pic_y, pic_w, pic_h;   /* where the picture is drawn now (the CRT VGA preset draws it smaller); mouse mapping */
-    float sx, sy;                   /* Glide pixels -> RT pixels */
+    float sx, sy;                   /* Glide pixels -> RT pixels (sx: the wide layer, the whole target) */
 
     /* Glide state */
     int render_buffer;              /* 0 front, 1 back */
@@ -287,10 +320,32 @@ void win_detach(void);
 /* draw trace (gl_api.cpp, Debug) */
 void trace_lfb(const char *what, int buf, int x, int y, int w, int h, uint32_t caller);
 
+/* 0.7.0 probes (gl_probe.inc, Debug build only; [nba99] Probe07=1). PROBE07(call) is
+   nothing at all in the Main build. Call with g_lock held. */
+enum { PR_SOURCE, PR_MIPMAP, PR_LEVEL, PR_PARTIAL, PR_NWHERE };            /* where a texture format was seen */
+enum { PR_AATRI, PR_AALINE, PR_AAPOINT, PR_AAPOLY, PR_AAPOLYLIST, PR_GUAATRI, PR_NAA };
+#if NBA99_DEBUG
+void probe_tex(int where, FxI32 format, FxU32 start, FxU32 size, int tmu);
+void probe_aa(int what, uint32_t caller);   /* caller: return address into the game */
+void probe_fog(int what, FxI32 value);   /* what: 0 grFogMode, 1 grFogColorValue, 2 grFogTable */
+void probe_swap(void);                   /* every buffer swap: phase and periodic report */
+void probe_draw(int n);                  /* every batch of n vertices queued: tally by picture marker */
+struct nba99_stats;
+void probe_marks_swap(struct nba99_stats *st);   /* at the swap, before the markers are cleared */
+void probe_exit(const char *why);
+#define PROBE07(call) do { if (G.cfg_probe07) call; } while (0)
+#else
+#define PROBE07(call) do { } while (0)
+#endif
+
 void tex_dims(FxI32 lod, FxI32 aspect, int *w, int *h);
 FxU32 tex_level_bytes(int w, int h, FxI32 format);
 FxU32 tex_mem_required(FxI32 smallLod, FxI32 largeLod, FxI32 aspect, FxI32 format);
 int tex_bpp(FxI32 format);
+
+int win_cursor_client(POINT *p);   /* gl_win.cpp: the real cursor, client pixels */
+void win_map_client(int x, int y, int *gx, int *gy);
+struct nba99_stats *gl_core_stats(void);   /* gl_d3d.cpp: nba99core's shared statistics, or NULL */
 
 NBA99_C_END
 #endif

@@ -15,12 +15,16 @@
  * (nba99core timing.inc); r_spf (steps shown per frame) added at the end.
  * Version 3 (0.3.0): input_qpc_lo and input_tick, when the newest input frame was made (glide2x pace log);
  * tick_event is now also set the moment an input frame is made.
+ * Version 4 (0.7.0, one bump for the whole release): picture markers from nba99core (which part of a
+ * frame the game is drawing: match 3D, 2D, HUD, a front end over a match), widescreen fields and the
+ * picture settings glide2x tells the core about. Fields marked "glide2x clears" are set by the core's
+ * thunks and cleared by glide2x at every buffer swap.
  */
 #ifndef NBA99_STATS_H
 #define NBA99_STATS_H
 #include <stdint.h>
 
-#define NBA99_STATS_VERSION 3
+#define NBA99_STATS_VERSION 4
 
 typedef struct nba99_stats {
     uint32_t version;               /* NBA99_STATS_VERSION */
@@ -54,7 +58,49 @@ typedef struct nba99_stats {
     volatile unsigned long input_qpc_lo;   /* low 32 bits of QueryPerformanceCounter when the newest input
                                               frame was made */
     volatile long input_tick;       /* 'ticks' at that callback */
+
+    /* 0.7.0 picture markers (nba99core markers.inc, v1.1 exe only; offsets checked there) */
+    volatile long markers;          /* offset 136: hook groups in (NBA99_MK_*), 0 = none: glide2x then
+                                       treats every draw as the game left it (no 0.7.0 picture changes) */
+    volatile long match_3d;         /* 140: 1 from the match world render until the swap (glide2x clears) */
+    volatile long draw_2d;          /* 144: 1 once this frame's 3D is drawn: 2D keeps the game's filtering
+                                       (glide2x clears) */
+    volatile long ws_hud;           /* 148: 1 from the HUD (match) or the portraits (front end) on: the
+                                       centred 4:3 layer (glide2x clears) */
+    volatile long fe_over_match;    /* 152: 1 while a front end runs from inside a match (pause, between
+                                       periods, end of game) */
+    /* widescreen (core) */
+    volatile long ws_wide;          /* 156: 1 while the current projection is the widened one */
+    float ws_fov;                   /* 160: horizontal half-angle written (turns), 0 = original */
+    volatile long ws_flat;          /* 164: 1 while names or edge arrows are drawn (squeezed about ws_anchor) */
+    volatile long ws_anchor;        /* 168: x of the name or arrow being drawn, game 640 space pixels */
+    volatile long ws_split;         /* 172: 1 while split-screen halves are widened this frame */
+    /* picture settings (glide2x) */
+    float ws_aspect;                /* 176: aspect matches are drawn at, 0 = widescreen off */
+    volatile long ws_fe;            /* 180: 1 when the front end's 3D background is widened too */
+    volatile long render_h;         /* 184: height of the 3D picture in pixels (distance detail Auto) */
+    /* widescreen screens (nba99core) */
+    volatile long ws_replay;        /* 188: the instant replay screen is up and laid out full width */
+    volatile long ws_title;         /* 192: 1 = the title screen is up, 3 = the loading screen after a match
+                                       (the same picture; glide2x crops both to fill and clears 3 once
+                                       the next screen draws) */
+    /* 0.7.0 RC 2: the shown picture and the menu cursor (glide2x writes, nba99core reads; client pixels) */
+    volatile long pic_x, pic_y;     /* 196, 200: where the game's 640x480 picture is shown */
+    volatile long pic_w, pic_h;     /* 204, 208: its size (0 = not known: the core uses the client size) */
+    volatile long wpic_x, wpic_w;   /* 212, 216: the whole shown picture with its wide sides */
+    volatile long cur_free;         /* 220: glide2x draws the menu cursor beyond the 4:3 area */
+    volatile long cur_out;          /* 224: the pointer is beyond it: the game skips its own cursor */
+    volatile long cur_addr;         /* 228: nba99core: the game's cursor block (0x665FE0: shown flag,
+                                       +4/+8 position, +12 shape), 0 = not hooked */
+    volatile long mouse_pre;        /* 232: nba99core maps the game window's mouse messages as they leave
+                                       the queue (pop-ups read them there); glide2x then only clamps */
 } nba99_stats;
+
+/* nba99_stats.markers bits */
+#define NBA99_MK_MATCH   1          /* match frame: world, arrows, HUD, head (0x40BFA1, 0x40C00D, 0x40C012,
+                                       0x40C034, 0x40C21F) */
+#define NBA99_MK_FE      2          /* front end: after renderfebg (0x4889F7), portraits (0x4BC9C0) */
+#define NBA99_MK_OVER    4          /* front ends from a match (0x42EB54, 0x42F41C, 0x430056) */
 
 /* exported by nba99core: run the game clock at 'rate' x real time from now on */
 typedef void (*nba99core_set_clock_rate_fn)(double rate);

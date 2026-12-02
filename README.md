@@ -5,19 +5,35 @@ with a 16-bit setup program that no longer runs on 64-bit Windows. This project 
 current PCs without changing any of its files: a launcher and a set of DLLs sit next to the game and fix it
 in memory as it runs.
 
-Release 0.6: the game runs as shipped on Windows 10 and 11, with our own sound driver, fast loading from
+Release 0.7: the game runs as shipped on Windows 10 and 11, with our own sound driver, fast loading from
 network drives, smooth 60 fps matches, modern gamepads with rumble, two roster sets (the shipped rosters
-with Michael Jordan, and EA's patch rosters with the players it left out), a portable installer, and our
-settings in the game's own menus.
+with Michael Jordan, and EA's patch rosters with the players it left out), a portable installer, our
+settings in the game's own menus, and in 0.7 sharper 3D (anti-aliasing, texture filtering, full player
+detail) and widescreen.
 
 - **Portable installer (0.5):** `NBALive99Setup.exe` builds the game folder from your disc (or an image of
   it) and EA's v1.1 patch. Nothing is written to the registry or outside the folder; to remove the game,
   delete the folder. No disc is needed to play: the CD check is skipped in memory, the install paths the
   game expects are supplied by our core, and the game's registry key is answered from memory.
 - **Graphics:** the game's own 3dfx driver (EA's `3rash\voodooa.dll`) draws through our Glide 2 replacement
-  on Direct3D 11, in borderless full screen at the desktop resolution with the picture centred in 4:3. The 3D
-  is drawn at full resolution, including the arena behind the menus. The desktop display mode is never
-  changed.
+  on Direct3D 11, in borderless full screen at the desktop resolution. The 3D is drawn at full resolution,
+  including the arena behind the menus. The desktop display mode is never changed.
+- **Widescreen (0.7):** on a wide screen, matches show more of the court and arena at the sides at the same
+  height (Hor+: nothing is stretched), and so does the 3D arena behind the menus. The menus, the
+  portraits and every menu picture the game draws in 2D stay 4:3 in the centre (the menus' bottom bar runs the full
+  width, built from the bar's own picture, and the menu cursor can move into the sides); the instant replay screen
+  fills the width (its toolbar at the left edge, its buttons spread along the bar), the title picture and the
+  loading screen after a match are cropped to fill the screen, and in a match the score box and clocks move out to
+  the screen edges (Visuals, Match HUD: or keep the whole HUD centred); player names, fatigue bars
+  and the arrows to off-screen players keep their shape. The pause menu and the other screens entered from a
+  match show the arena wide behind them, like the main menu. In the 3-Point
+  Shootout's split screen each half gets the wider view. Aspects up to 21:9 by default.
+- **Picture quality (0.7):** 4x multisample anti-aliasing by default (2x and 8x, alpha to coverage for
+  cut-out textures, and supersampling at 1.5x to 4x as options); 16x anisotropic texture filtering for the 3D
+  (with Original, Point, Bilinear, Trilinear and lower anisotropic settings), while text, menus and the HUD keep
+  the game's own look; every player with the best model and largest texture at any distance (Distance detail
+  Full, with Auto and Original). VSync can be switched on. EA's Details screen bug where the menus'
+  Reflections row was saved under the Glass Reflections setting is fixed (switchable).
 - **Menus on Windows 10 and 11:** the menu labels show their proper words (Windows 10 and 11 garbled them),
   and Alt-Tab out of the game and back no longer freezes it. In 0.5.1 the game window is no longer kept above
   every other window and no longer pulls itself back in front, so Alt-Tab and Task Manager work while it runs,
@@ -45,14 +61,14 @@ settings in the game's own menus.
   with Michael Jordan in place of the Roster Player, and EA's v1.1 patch rosters with 12 players the patch left
   out added as free agents. Each set also has the other set's players as free agents. See [Rosters](#rosters).
 - **Enhanced Options (0.6):** an ENHANCED button on the main menu, next to DETAILS, opens our settings in
-  the game's own style: display mode, resolution, CRT filter and frame rate overlay; roster set; gamepads,
-  dead zone, stick and rumble; sound latency and volume; and the start-up skips. Changes are saved at once.
+  the game's own style: display mode, resolution, CRT filter and frame rate overlay; the 0.7 picture settings;
+  roster set; gamepads, dead zone, stick and rumble; sound latency and volume; and the start-up skips. Changes are saved at once.
   Settings that need a new start offer to restart the game for you. See [Settings](#settings).
 - **Faster start (0.6):** the licence screen and the intro movies are skipped by default, so the main menu
   is up a few seconds after you start the game. Either can be switched back on.
 - **Settings:** `nba99fix.ini` (the game keeps its own settings in `nba99.ini`).
 
-Later releases are planned to add visual options and multiplayer.
+A later release is planned to add multiplayer.
 
 **Unofficial.** Not affiliated with or endorsed by Electronic Arts. You need your own copy of the
 game. No EA code, data or art is included in this project or its downloads.
@@ -208,7 +224,7 @@ The game then fills the team with its staff players. Two of them, Rob Krajcarski
 their names spelt wrongly in EA's speech files, so the commentators only gave their numbers; a correctly
 named copy of your own speech files fixes that (made at install, nothing shipped).
 
-## Known limitations in 0.6
+## Known limitations in 0.7
 
 - The installer reads a disc's data track only as the first track (as on the NBA Live 99 disc); .mdf/.mds,
   .nrg and other image formats are not read (mount them, or convert them to .iso).
@@ -223,7 +239,14 @@ named copy of your own speech files fixes that (made at install, nothing shipped
   players. Movement follows the stick in the game's own steps, not fully analogue.
 - Gamepads: tested on an Xbox Wireless Controller; PlayStation, Nintendo, Bluetooth and several pads at once are
   supported but not yet tested on real hardware.
-- The menus themselves are the game's own 640x480 pictures, scaled.
+- The menus themselves are the game's own 640x480 pictures, scaled, and stay 4:3 on a wide screen.
+- The Details screen's Advanced page (Z-buffer and texture formats) has no effect with our graphics: EA's
+  3dfx driver does not read those settings.
+- With no sound playback device in Windows (for example a receiver on HDMI that is switched off), the game
+  stops at EA's "Error initializing sound card" message. Turn the device on, or choose another default playback
+  device, before starting the game.
+- A click on a menu or pop-up while it is still moving into place is ignored, as in the original game; click
+  again once it has settled.
 - The game mixes all its sound to stereo (the shipped game has no positioned 3D sounds); on surround
   speakers it plays from the front left and right.
 - Two rare stops in the game's own code were seen in testing before the 0.5.1 fixes: a hang at the end of a
@@ -235,13 +258,14 @@ named copy of your own speech files fixes that (made at install, nothing shipped
 ## Settings
 
 The main settings can be changed in the game: click ENHANCED on the main menu (Game Setup), next to RULES,
-OPTIONS and DETAILS. The first page lists five pages; click a page, then click a setting (its name or its
+OPTIONS and DETAILS. The first page lists six pages; click a page, then click a setting (its name or its
 box) to step through its values. Each change is saved straight away. The tick or the back arrow (or Esc)
 goes back.
 
 | Page | Settings |
 |---|---|
 | Display | Display mode (full screen or window), resolution, CRT filter, frame rate overlay |
+| Visuals | Anti-aliasing, alpha to coverage, supersampling, texture filtering, distance detail, the menus' Reflections row fix, VSync, widescreen, widest aspect, match HUD |
 | Rosters | Roster set (shipped or EA v1.1) |
 | Controls | Gamepads on or off, dead zone, stick (auto, 8-way, raw), rumble strength |
 | Sound | Audio latency, volume |
@@ -250,7 +274,8 @@ goes back.
 Settings marked `*` take effect when the game starts. When you leave a page after changing one, the game
 asks "Restart now to apply the changes?": the tick closes the game and starts it again with the new
 settings; the cross keeps playing, and the changes apply the next time you start. Dead zone, stick and
-rumble apply at once; the two skips apply at the next start.
+rumble apply at once, and so does distance detail (from the next match picture); the two skips apply at the
+next start.
 
 All settings, including those not on the pages, are in `nba99fix.ini`; each setting is described there.
 Releases ship `nba99fix.ini.default`, and the launcher makes your `nba99fix.ini` from it on the first start,

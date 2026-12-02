@@ -127,7 +127,11 @@ static const char k_hlsl_main[] =
 "  if (inv.x) rgb = 1 - rgb;\n"
 "  if (inv.y) a = 1 - a;\n"
 "  rgb = saturate(rgb); a = saturate(a);\n"
+"  float afw = fwidth(a);\n"
 "  if (!cmp8(at.x, (uint)round(a * 255.0), at.y)) discard;\n"
+/* 0.7.0: under alpha to coverage a sample that passes the alpha test is solid, as in the game;
+   only the last texel of an edge is spread over the samples (misc.w = 1) */
+"  if (misc.w > 0.5) a = (at.x == 4 || at.x == 6) ? saturate((a - at.y / 255.0) / max(afw, 1.0 / 255.0) + 0.5) : 1.0;\n"
 "  if (at.z) {\n"
 "    uint3 c8 = (uint3)round(rgb * 255.0);\n"
 "    if (((c8.r << 16) | (c8.g << 8) | c8.b) == at.w) discard;\n"
@@ -157,9 +161,29 @@ static const char k_hlsl_util[] =
 "}\n"
 "struct PO { float4 c : SV_Target; float d : SV_Depth; };\n"
 "PO ps_clear(VO i) { PO o; o.c = color; o.d = p0.x; return o; }\n"
+/* 0.7.0 widescreen: the instant replay screen laid out full width (common/nba99_wsmap.h; the same
+   sums): game picture x <-> target x, p0.x = target pixels per game pixel, p0.y = target width */
+"float rep_g2x(float gx, float gy, float s, float W) {\n"
+"  float wv = W / s, v;\n"
+"  if (gy < 419.0) v = gx < 62.0 ? gx : 62.0 + (gx - 62.0) * (wv - 62.0) / 578.0;\n"
+"  else if (gx < 268.0) v = gx; else if (gx < 482.0) v = 0.5 * (62.0 + wv) + gx - 375.0; else v = wv - (640.0 - gx);\n"
+"  return v * s;\n"
+"}\n"
+"float rep_x2g(float X, float gy, float s, float W) {\n"
+"  float wv = W / s, v = X / s, mid = 0.5 * (62.0 + wv);\n"
+"  if (gy < 419.0) return v < 62.0 ? v : 62.0 + (v - 62.0) * 578.0 / (wv - 62.0);\n"
+"  if (v < 268.0) return v;\n"
+"  if (v >= mid - 107.0 && v < mid + 107.0) return v - mid + 375.0;\n"
+"  if (v >= wv - 158.0) return 640.0 - (wv - v);\n"
+"  return 264.0 + fmod(v, 8.0);\n"
+"}\n"
+"float2 pic_pos(VO i) {\n"
+"  if (u0.z != 0) { float gy = i.pos.y / p0.x; return float2(rep_x2g(i.pos.x, gy, p0.x, p0.y), gy); }\n"
+"  return i.uv * float2(640, 480);\n"
+"}\n"
 "float3 un565(uint v) { return float3((v >> 11) & 31, (v >> 5) & 63, v & 31) / float3(31, 63, 31); }\n"
 "float4 ps_lfb(VO i) : SV_Target {\n"
-"  float2 p = i.uv * float2(640, 480);\n"
+"  float2 p = pic_pos(i);\n"
 "  if (u0.x == 0) { int2 q = clamp((int2)floor(p), int2(0, 0), int2(639, 479)); return float4(un565(L.Load(int3(q, 0))), 1); }\n"
 "  p -= 0.5; float2 fl = floor(p); float2 f = p - fl; int2 q = (int2)fl;\n"
 "  int x0 = clamp(q.x, 0, 639), x1 = clamp(q.x + 1, 0, 639), y0 = clamp(q.y, 0, 479), y1 = clamp(q.y + 1, 0, 479);\n"
@@ -170,7 +194,7 @@ static const char k_hlsl_util[] =
 /* 99 menu layer: L = the game's 565 pixel | 1 << 16 where it is menu; elsewhere the full-resolution
    frame (S, same pixel). Menu pixels bilinear (u0.x = 1, LinearMenus) from their 640x480 neighbours */
 "float4 ps_menu(VO i) : SV_Target {\n"
-"  float2 p = i.uv * float2(640, 480);\n"
+"  float2 p = pic_pos(i);\n"
 "  int2 q = clamp((int2)floor(p), int2(0, 0), int2(639, 479));\n"
 "  uint v = L.Load(int3(q, 0));\n"
 "  if ((v >> 16) == 0) return S.Load(int3((int2)i.pos.xy, 0));\n"
@@ -183,11 +207,46 @@ static const char k_hlsl_util[] =
 "}\n"
 "uint ps_readback(VO i) : SV_Target {\n"
 "  float2 uv = float2(i.uv.x * (p0.z > 0 ? p0.z : 1.0) + p0.w, i.uv.y);\n"
+"  if (u0.z != 0) uv.x = rep_g2x(i.uv.x * 640.0, i.uv.y * 480.0, p0.x, p0.y) / p0.y;\n"
 "  float3 c = saturate(S.SampleLevel(SS, uv, 0).rgb);\n"
 "  uint3 q = (uint3)round(c * float3(31, 63, 31));\n"
 "  return (q.r << 11) | (q.g << 5) | q.b;\n"
 "}\n"
 "float4 ps_overlay(VO i) : SV_Target { return S.SampleLevel(SS, i.uv, 0); }\n"
+/* 0.7.0 widescreen: the kept match frame beside a front end over the match, darkened to p0.x */
+"float4 ps_dim(VO i) : SV_Target { return float4(S.Load(int3((int2)i.pos.xy, 0)).rgb * p0.x, 1); }\n"
+/* 0.7.0 widescreen: the title screen zoomed to fill the width, centred on the logo,
+   with EA's copyright line put back at its own size and place. S = a copy of the frame; p0.x = zoom,
+   p0.y = first source row, p0.z = the 4:3 area's left edge, p0.w = target pixels per game pixel;
+   color.xy = target size */
+"float4 ps_title(VO i) : SV_Target {\n"
+"  float2 src = float2(p0.z + i.pos.x / p0.x, p0.y + i.pos.y / p0.x);\n"
+"  if (color.z > 0 && src.y > 350.0 * p0.w && abs((src.x - p0.z) / p0.w - 320.0) < 172.0)\n"
+"    src.y = 700.0 * p0.w - src.y;\n"   /* loading screen: not its caption, zoomed (RC 3: mirrored, not smeared) */
+"  float3 c = S.SampleLevel(SS, src / color.xy, 0).rgb;\n"
+"  float2 g = float2((i.pos.x - p0.z) / p0.w, i.pos.y / p0.w);\n"
+"  if ((g.x >= 90.0 && g.x < 550.0 && g.y >= 408.0 && g.y < 438.0) ||\n"
+"      (color.z > 0 && g.x >= 160.0 && g.x < 480.0 && g.y >= 352.0 && g.y < 404.0)) {\n"   /* loading screen: its caption */
+"    float3 t = S.Load(int3((int2)i.pos.xy, 0)).rgb;\n"
+"    c = lerp(c, t, saturate((dot(t, float3(0.3, 0.59, 0.11)) - 0.27) * 3.0));\n"
+"  }\n"
+"  return float4(c, 1);\n"
+"}\n"
+/* 0.7.0 widescreen: the menus' bottom bar (game rows 435 to 479) stretched across a side strip from its
+   outer column in L (2 x 480: column 0 = the picture's x 0, column 1 = x 639); p0.x = target pixels per
+   game line, u0.x = column, u0.y = 1 for smooth rows (LinearMenus) */
+"float4 ps_band(VO i) : SV_Target {\n"
+"  float r = i.pos.y / p0.x;\n"
+"  int x = (int)u0.x, r0, r1; float f = 0;\n"
+"  if (u0.y != 0) { r -= 0.5; f = saturate(r - floor(r)); if (r < 435.0) f = 0; }\n"
+"  r0 = clamp((int)floor(r), 435, 479); r1 = min(r0 + 1, 479);\n"
+"  if (u0.z != 0) {\n"   /* 0.7.0 RC 2: the bar's own 111-column tile (p0.y = 4:3 left, p0.z = scale, p0.w = right start) */
+"    float gx = floor((i.pos.x - p0.y) / p0.z), c = gx < 0 ? gx : gx - 640.0 + p0.w;\n"
+"    int cx = (int)(c - 111.0 * floor(c / 111.0));\n"
+"    return float4(lerp(un565(L.Load(int3(cx, r0 - 435, 0))), un565(L.Load(int3(cx, r1 - 435, 0))), f), 1);\n"
+"  }\n"
+"  return float4(lerp(un565(L.Load(int3(x, r0, 0))), un565(L.Load(int3(x, r1, 0))), f), 1);\n"
+"}\n"
 "float4 ps_present(VO i) : SV_Target {\n"
 "  float3 c = S.SampleLevel(SS, i.uv, 0).rgb;\n"
 "  c = pow(saturate(c), p0.y);\n"
@@ -318,3 +377,38 @@ static const char k_hlsl_crt[] =
 "}\n";
 
 #endif
+
+/* 0.7.0 anti-aliasing: the game's readback from a multisampled target (sample 0, so the replay
+   player pick and the start-up tests see exact colours), and the supersampled downscale */
+static const char k_hlsl_rbms[] =
+"cbuffer U : register(b0) { float4 color; float4 p0; uint4 u0; };\n"
+"Texture2DMS<float4> M : register(t1);\n"
+"struct VO { float4 pos : SV_Position; float2 uv : TEXCOORD0; };\n"
+/* 0.7.0 widescreen: the instant replay screen laid out full width (common/nba99_wsmap.h; the same
+   sums): game picture x <-> target x, p0.x = target pixels per game pixel, p0.y = target width */
+"float rep_g2x(float gx, float gy, float s, float W) {\n"
+"  float wv = W / s, v;\n"
+"  if (gy < 419.0) v = gx < 62.0 ? gx : 62.0 + (gx - 62.0) * (wv - 62.0) / 578.0;\n"
+"  else if (gx < 268.0) v = gx; else if (gx < 482.0) v = 0.5 * (62.0 + wv) + gx - 375.0; else v = wv - (640.0 - gx);\n"
+"  return v * s;\n"
+"}\n"
+"uint ps_readback_ms(VO i) : SV_Target {\n"
+"  float2 uv = float2(i.uv.x * (p0.z > 0 ? p0.z : 1.0) + p0.w, i.uv.y);\n"
+"  if (u0.z != 0) uv.x = rep_g2x(i.uv.x * 640.0, i.uv.y * 480.0, p0.x, p0.y) / p0.y;\n"
+"  int2 q = clamp((int2)floor(uv * float2(u0.xy)), int2(0, 0), int2(u0.xy) - 1);\n"
+"  float3 c = saturate(M.Load(q, 0).rgb);\n"
+"  uint3 v = (uint3)round(c * float3(31, 63, 31));\n"
+"  return (v.r << 11) | (v.g << 5) | v.b;\n"
+"}\n";
+static const char k_hlsl_ss[] =
+"cbuffer U : register(b0) { float4 color; float4 p0; uint4 u0; };\n"
+"Texture2D<float4> S : register(t1);\n"
+"SamplerState SS : register(s0);\n"
+"struct VO { float4 pos : SV_Position; float2 uv : TEXCOORD0; };\n"
+"float4 ps_present_ss(VO i) : SV_Target {\n"   /* box over the output pixel's footprint: 4x4 bilinear taps */
+"  float2 f = p0.zw; float3 c = 0;\n"
+"  for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++)\n"
+"    c += S.SampleLevel(SS, i.uv + ((float2(x, y) + 0.5) / 4.0 - 0.5) * f, 0).rgb;\n"
+"  c = pow(saturate(c / 16.0), p0.y);\n"
+"  return float4(c, 1);\n"
+"}\n";

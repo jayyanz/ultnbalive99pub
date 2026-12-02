@@ -35,6 +35,7 @@
  *   writes one line per second to logs\timing.log with glide2x's frame figures.
  */
 #include "nba99_stats.h"
+#include "nba99_wsmap.h"
 #include <stddef.h>
 
 nba99_stats g_stats __asm__("nba99_g_stats") = { NBA99_STATS_VERSION, sizeof(nba99_stats) };
