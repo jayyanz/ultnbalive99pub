@@ -97,6 +97,16 @@
 ; GetTickCount, so its 120 Hz clock ticks evenly (part of the frame pacing,
 ; see [glide] StepLock and DisplayLock). 0 = the Windows clock, as the game had.
 ;PreciseClock=1
+; Distance detail for players (0.7.0): which model and texture each player
+; gets by distance. full (default) = the best model and largest texture for
+; every player at any distance (the game's Player Detail row no longer
+; decides); auto = EA's switch points moved out to suit our higher resolution;
+; original = as shipped. Applies at once from the Visuals page.
+;DistanceDetail=full
+; EA's front end Reflections row on the Details screen saves under the Glass
+; Reflections key, so it always comes back with that row's value (0.7.0).
+; fixed (default) = the row has its own key, reflections_fe; ea = as shipped.
+;ReflectionsKey=fixed
 ;@debug
 ; THRASH call log (0 = off, default): 1 makes the game load
 ; 3rash\voodoologa.dll (in the Debug release), which logs every call the game
@@ -127,6 +137,13 @@
 ;MouseTrace=0
 ; Log every change of one dword in the game's memory, e.g. 0x5FD1C8 (default off)
 ;WatchAddr=
+; 0.7.0 probes (0 = off, default). 1 makes nba99core.log show the start-up 3D
+; capability values and the game's setrenderwindow calls, and glide2x.log the
+; texture formats, anti-aliased draws, texture memory and fog the game uses,
+; for the front end and the match. Probe07Secs: how often the counts are
+; logged, in whole seconds (default 10); they are logged at exit too.
+;Probe07=0
+;Probe07Secs=10
 ;@end
 
 [rosters]
@@ -173,10 +190,12 @@
 [glide]
 ; Settings for our glide2x.dll (Glide 2 on Direct3D 11), which EA's Voodoo
 ; driver (3rash\voodooa.dll) draws through. The game draws a 640x480 screen.
-; It is shown as a 4:3 picture centred on the monitor (black bars at the sides
-; on a widescreen display).
-; Internal 3D resolution, made 4:3 (default 0 = the 4:3 part of the desktop,
-; e.g. 1440x1080 on a 1920x1080 monitor)
+; Its menus, HUD and every 2D picture are shown 4:3 in the centre; with
+; Widescreen on (default, 0.7.0) the 3D of matches and of the menus' arena
+; fills the rest of a wide screen.
+; Internal 3D resolution: the height, and the width of the 4:3 part (default
+; 0 = the desktop's height, e.g. 1080 on a 1920x1080 monitor). With Widescreen
+; on the 3D is as wide as the screen at that height.
 ;Width=0
 ;Height=0
 ; Run in a normal window instead of borderless full screen (0 = no, default).
@@ -186,7 +205,9 @@
 ; let other windows come in front of it, such as Task Manager or a program you
 ; Alt-Tab to (0, default, 0.5.1).
 ;AlwaysOnTop=0
-; 0 = the wrapper paces frames itself (default), 1 = wait for vsync
+; VSync (0.7.0: on the Visuals page). 0 = off (default): the wrapper paces the
+; frames itself and the locks below keep them even; 1 = wait for vsync, with
+; QueueSkip clearing the display queue when frames start waiting in it.
 ;VSync=0
 ; Frame rate cap used when VSync=0 (default 60)
 ;FrameLimit=60
@@ -231,6 +252,46 @@
 ; a simulated CRT. Shaders ported from DOSBox Staging (crt-hyllian and
 ; vga-1080p, MIT licence). off, auto, sharp, soft
 ;CRT=off
+; ---- Visuals (0.7.0; also on the Visuals page of Enhanced Options) ----
+; Anti-aliasing: MSAA samples, 0 = off, 2, 4 (default) or 8. A card without the
+; count asked for gets the next lower one.
+;MSAA=4
+; Alpha to coverage: smooth edges on cut-out textures (nets, crowd, bench)
+; under MSAA (0 = off, default; 1 = on).
+;AlphaToCoverage=0
+; Supersampling: the 3D drawn at 1.5, 2, 3 or 4 times the resolution and
+; scaled down (1 = off, default). Not used while the CRT filter is on. Lowered
+; by itself if the targets would pass 16384 pixels or 1.5 GB.
+;Supersampling=1
+; Texture filtering for the 3D (text, menus and the HUD always stay as the game
+; draws them): original (the game's own), point, bilinear, trilinear, af2,
+; af4, af8, af16 (anisotropic 16x, default).
+;Filter=af16
+; Widescreen (Hor+): on (default) = matches and the menus' 3D arena show more at
+; the sides of a wide screen at the same height; the menus and 2D pictures stay
+; 4:3 in the centre (the bottom bar runs to the screen edges, the instant replay
+; screen fills the width and the title picture is cropped to fill). off = 4:3
+; with black bars, as before.
+;Widescreen=on
+; The widest aspect the 3D is drawn at: window (the window's own), 16:10, 16:9
+; or 21:9 (default; up to 2.4, so 2560x1080 and 3440x1440 screens fill). A
+; wider screen gets black bars beyond it.
+;WideCap=21:9
+; The menus' 3D arena wide too (on, default) or 4:3 (off)
+;WideFrontEnd=on
+; Beside every screen entered from a match (pause, instant replay, between
+; periods, end of game) the last match picture stays at the sides, at this
+; brightness in percent (default 50).
+;WidePauseDim=50
+; The match HUD on a wide screen: edges (default) = the score box and clocks
+; move out to the screen edges, banners stay centred; centre = the whole HUD
+; stays in the 4:3 centre.
+;WideHud=edges
+;@debug
+; Log each new match HUD piece to logs\glide2x.log with a screenshot (1 = on;
+; default 0)
+;HudProbe=0
+;@end
 ; Frame rate overlay in the top-left corner (1 = show from the start; default
 ; {LOG}). Ctrl+F11 shows or hides it at any time.
 ;Overlay={LOG}

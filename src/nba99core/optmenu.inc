@@ -207,9 +207,12 @@ static int om_next_in(const int *list, int n, int cur)
 /* ---------------------------------------------------------------- the settings */
 
 enum { S_WINDOWED, S_RES, S_CRT, S_OVERLAY, S_ROSTERS, S_PADS, S_DEADZONE, S_STICK, S_RUMBLE, S_LATENCY, S_VOLUME,
-       S_SKIPINTROS, S_SKIPLICENCE, S_COUNT };
+       S_SKIPINTROS, S_SKIPLICENCE,
+       S_MSAA, S_A2C, S_SS, S_FILTER, S_DDETAIL, S_REFLKEY, S_VSYNC, S_WIDE, S_WIDECAP, S_WIDEHUD,   /* 0.7.0 Visuals */
+       S_COUNT };
 /* 1 = takes effect when the game starts (marked * on the pages, and the restart question) */
-static const int k_om_restart[S_COUNT] = { 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0 };
+static const int k_om_restart[S_COUNT] = { 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0,
+                                           1, 1, 1, 1, 0, 1, 1, 1, 1, 1 };
 
 static const int k_om_res[][2] = {
     {0, 0}, {640, 480}, {800, 600}, {1024, 768}, {1280, 960}, {1440, 1080}, {1600, 1200}, {1920, 1440}, {2560, 1920},
@@ -225,6 +228,31 @@ static const char *const k_om_stick[3] = {"auto", "8way", "raw"};
 static const char *const k_om_stick_name[3] = {"AUTO", "8-WAY", "RAW"};
 static const char *const k_om_rumble[4] = {"off", "low", "medium", "high"};
 static const char *const k_om_rumble_name[4] = {"OFF", "LOW", "MEDIUM", "HIGH"};
+/* 0.7.0 Visuals (glide2x reads them when the game starts; distance detail applies at once) */
+static const int k_om_msaa[] = {0, 2, 4, 8};
+static const char *const k_om_ss[5] = {"1", "1.5", "2", "3", "4"};
+static const char *const k_om_ss_name[5] = {"OFF", "1.5X", "2X", "3X", "4X"};
+static const char *const k_om_filter[8] = {"original", "point", "bilinear", "trilinear", "af2", "af4", "af8", "af16"};
+static const char *const k_om_filter_name[8] = {"ORIGINAL", "POINT", "BILINEAR", "TRILINEAR", "ANISOTROPIC 2X",
+                                                "ANISOTROPIC 4X", "ANISOTROPIC 8X", "ANISOTROPIC 16X"};
+static const char *const k_om_dd[3] = {"full", "auto", "original"};
+static const char *const k_om_dd_name[3] = {"FULL", "AUTO", "ORIGINAL"};
+static const char *const k_om_refl[2] = {"fixed", "ea"};
+static const char *const k_om_refl_name[2] = {"OWN SETTING", "AS SHIPPED"};
+static const char *const k_om_cap[4] = {"window", "16:10", "16:9", "21:9"};
+static const char *const k_om_cap_name[4] = {"THE WINDOW'S", "16:10", "16:9", "21:9"};
+static int om_onoff(const char *sec, const char *key, int def)   /* on/off, 1/0 */
+{
+    char v[16];
+    GetPrivateProfileStringA(sec, key, def ? "on" : "off", v, sizeof v, g_ini);
+    return !(lstrcmpiA(v, "off") == 0 || lstrcmpA(v, "0") == 0);
+}
+static int om_crt_on(void)
+{
+    char v[16];
+    GetPrivateProfileStringA("glide", "CRT", "off", v, sizeof v, g_ini);
+    return !(lstrcmpiA(v, "off") == 0 || lstrcmpA(v, "0") == 0);
+}
 
 /* what Auto means: in full screen the 4:3 part of the monitor, in a window 1280x960 (as glide2x.dll does it) */
 static void om_auto_res(int windowed, int *w, int *h)
@@ -250,6 +278,7 @@ static int om_set_exists(const char *set)
 }
 
 static void pad_reload_live(void);         /* pad_input.inc: Deadzone and Stick */
+static void detail_reload(void);           /* detail.inc: DistanceDetail, applied at the next match frame */
 static void rumble_reload_strength(void);  /* rumble.inc: [input] Rumble */
 
 /* the value text a row shows */
@@ -296,6 +325,43 @@ static void om_text(int set, char *b, int cap)
     case S_VOLUME: _snprintf(b, cap, "%d%%", om_int("sound", "Volume", 100)); break;
     case S_SKIPINTROS: _snprintf(b, cap, "%s", om_int("nba99", "SkipIntros", 1) ? "ON" : "OFF"); break;
     case S_SKIPLICENCE: _snprintf(b, cap, "%s", om_int("nba99", "SkipLicence", 1) ? "ON" : "OFF"); break;
+    case S_MSAA:
+        i = om_int("glide", "MSAA", 4);
+        if (i <= 1) _snprintf(b, cap, "OFF"); else _snprintf(b, cap, "MSAA %dX", i);
+        break;
+    case S_A2C: _snprintf(b, cap, "%s", om_int("glide", "AlphaToCoverage", 0) ? "ON" : "OFF"); break;
+    case S_SS:
+        if (om_crt_on()) { _snprintf(b, cap, "OFF (CRT FILTER ON)"); break; }
+        om_str("glide", "Supersampling", "1", v, sizeof v);
+        i = om_index_of(k_om_ss, 5, v);
+        _snprintf(b, cap, "%s", i < 0 ? "OFF" : k_om_ss_name[i]);
+        break;
+    case S_FILTER:
+        om_str("glide", "Filter", "af16", v, sizeof v);
+        i = om_index_of(k_om_filter, 8, v);
+        _snprintf(b, cap, "%s", k_om_filter_name[i < 0 ? 7 : i]);
+        break;
+    case S_DDETAIL:
+        om_str("nba99", "DistanceDetail", "full", v, sizeof v);
+        i = om_index_of(k_om_dd, 3, v);
+        if (i < 0) i = !lstrcmpA(v, "0") ? 2 : !lstrcmpA(v, "1") ? 1 : 0;
+        _snprintf(b, cap, "%s", k_om_dd_name[i]);
+        break;
+    case S_REFLKEY:
+        om_str("nba99", "ReflectionsKey", "fixed", v, sizeof v);
+        _snprintf(b, cap, "%s", k_om_refl_name[!lstrcmpiA(v, "ea") ? 1 : 0]);
+        break;
+    case S_VSYNC: _snprintf(b, cap, "%s", om_int("glide", "VSync", 0) ? "ON" : "OFF"); break;
+    case S_WIDE: _snprintf(b, cap, "%s", om_onoff("glide", "Widescreen", 1) ? "ON" : "OFF (4:3)"); break;
+    case S_WIDECAP:
+        om_str("glide", "WideCap", "21:9", v, sizeof v);
+        i = om_index_of(k_om_cap, 4, v);
+        _snprintf(b, cap, "%s", k_om_cap_name[i < 0 ? 0 : i]);
+        break;
+    case S_WIDEHUD:
+        om_str("glide", "WideHud", "edges", v, sizeof v);
+        _snprintf(b, cap, "%s", !lstrcmpiA(v, "centre") || !lstrcmpiA(v, "center") ? "CENTRE" : "SCREEN EDGES");
+        break;
     }
     b[cap - 1] = 0;
 }
@@ -359,6 +425,45 @@ static void om_next(int set)
     case S_VOLUME: om_set_int("sound", "Volume", om_next_in(k_om_volume, 10, om_int("sound", "Volume", 100))); break;
     case S_SKIPINTROS: om_set_int("nba99", "SkipIntros", !om_int("nba99", "SkipIntros", 1)); break;
     case S_SKIPLICENCE: om_set_int("nba99", "SkipLicence", !om_int("nba99", "SkipLicence", 1)); break;
+    case S_MSAA: {
+        int m = om_int("glide", "MSAA", 4);
+        om_set_int("glide", "MSAA", m <= 1 ? 2 : m < 4 ? 4 : m < 8 ? 8 : 0);
+        break;
+    }
+    case S_A2C: om_set_int("glide", "AlphaToCoverage", !om_int("glide", "AlphaToCoverage", 0)); break;
+    case S_SS:
+        if (om_crt_on()) return;                     /* supersampling is not used with the CRT filter */
+        om_str("glide", "Supersampling", "1", v, sizeof v);
+        i = om_index_of(k_om_ss, 5, v);
+        om_ini_set("glide", "Supersampling", k_om_ss[(i + 1) % 5]);
+        break;
+    case S_FILTER:
+        om_str("glide", "Filter", "af16", v, sizeof v);
+        i = om_index_of(k_om_filter, 8, v);
+        om_ini_set("glide", "Filter", k_om_filter[(i < 0 ? 7 : i + 1) % 8]);
+        break;
+    case S_DDETAIL:
+        om_str("nba99", "DistanceDetail", "full", v, sizeof v);
+        i = om_index_of(k_om_dd, 3, v);
+        if (i < 0) i = !lstrcmpA(v, "0") ? 2 : !lstrcmpA(v, "1") ? 1 : 0;
+        om_ini_set("nba99", "DistanceDetail", k_om_dd[(i + 1) % 3]);
+        detail_reload();
+        break;
+    case S_REFLKEY:
+        om_str("nba99", "ReflectionsKey", "fixed", v, sizeof v);
+        om_ini_set("nba99", "ReflectionsKey", !lstrcmpiA(v, "ea") ? "fixed" : "ea");
+        break;
+    case S_VSYNC: om_set_int("glide", "VSync", !om_int("glide", "VSync", 0)); break;
+    case S_WIDE: om_ini_set("glide", "Widescreen", om_onoff("glide", "Widescreen", 1) ? "off" : "on"); break;
+    case S_WIDECAP:
+        om_str("glide", "WideCap", "21:9", v, sizeof v);
+        i = om_index_of(k_om_cap, 4, v);
+        om_ini_set("glide", "WideCap", k_om_cap[(i < 0 ? 0 : i + 1) % 4]);
+        break;
+    case S_WIDEHUD:
+        om_str("glide", "WideHud", "edges", v, sizeof v);
+        om_ini_set("glide", "WideHud", !lstrcmpiA(v, "centre") || !lstrcmpiA(v, "center") ? "edges" : "centre");
+        break;
     }
 }
 
@@ -372,27 +477,33 @@ static void om_restart_snapshot(void)
 
 /* ---------------------------------------------------------------- the pages */
 
-#define OM_MAXROWS 6
-#define OM_MAXNOTES 3
+#define OM_MAXROWS 10
+#define OM_MAXNOTES 4
 typedef struct { const char *label; int set; } om_row;
 typedef struct {
     const char *title;
     om_row rows[OM_MAXROWS];
     const char *notes[OM_MAXNOTES];
 } om_page;
-enum { P_ROOT, P_DISPLAY, P_ROSTERS, P_CONTROLS, P_SOUND, P_UI, P_RESTART, P_COUNT };
+enum { P_ROOT, P_DISPLAY, P_VISUALS, P_ROSTERS, P_CONTROLS, P_SOUND, P_UI, P_RESTART, P_COUNT };
 #define OM_NPAGEBUTTONS (P_UI - P_ROOT)   /* the first page's buttons: Display to User Interface */
-static const char *const k_om_root_buttons[OM_NPAGEBUTTONS] = {"DISPLAY", "ROSTERS", "CONTROLS", "SOUND", "USER INTERFACE"};
+static const char *const k_om_root_buttons[OM_NPAGEBUTTONS] = {"DISPLAY", "VISUALS", "ROSTERS", "CONTROLS", "SOUND",
+                                                               "USER INTERFACE"};
 #define OM_NOTE_RESTART "* TAKES EFFECT WHEN THE GAME STARTS AGAIN."
 static const om_page k_om_pages[P_COUNT] = {
     { "ENHANCED OPTIONS", {}, {"NBA LIVE 99 FIX " NBA99_VERSION} },
     { "DISPLAY", { {"DISPLAY MODE *", S_WINDOWED}, {"RESOLUTION *", S_RES}, {"CRT FILTER *", S_CRT},
                    {"FRAME RATE OVERLAY *", S_OVERLAY} },
       {OM_NOTE_RESTART, "CTRL+F11 SHOWS OR HIDES THE OVERLAY AT ANY TIME."} },
+    { "VISUALS", { {"ANTI-ALIASING *", S_MSAA}, {"ALPHA TO COVERAGE *", S_A2C}, {"SUPERSAMPLING *", S_SS},
+                   {"TEXTURE FILTERING *", S_FILTER}, {"DISTANCE DETAIL", S_DDETAIL}, {"MENU REFLECTIONS ROW *", S_REFLKEY},
+                   {"VSYNC *", S_VSYNC}, {"WIDESCREEN *", S_WIDE}, {"WIDESCREEN UP TO *", S_WIDECAP},
+                   {"MATCH HUD *", S_WIDEHUD} },
+      {"* AT THE NEXT START. DISTANCE DETAIL APPLIES AT ONCE."} },
     { "ROSTERS", { {"ROSTER SET *", S_ROSTERS} },
       {"SHIPPED: THE DISC'S ROSTERS, WITH MICHAEL JORDAN. EA V1.1: THE PATCH'S",
        "ROSTERS, WITH THE 1998 ROOKIES. EACH SET KEEPS ITS OWN CURRENT ROSTERS;",
-       "SAVED SEASONS, PLAYOFFS AND ROSTERS ARE SHARED. " OM_NOTE_RESTART} },
+       "SAVED SEASONS, PLAYOFFS AND ROSTERS ARE SHARED.", OM_NOTE_RESTART} },   /* RC 4: own line (ran off the box) */
     { "CONTROLS", { {"GAMEPADS *", S_PADS}, {"DEAD ZONE", S_DEADZONE}, {"STICK", S_STICK}, {"RUMBLE", S_RUMBLE} },
       {OM_NOTE_RESTART, "DEAD ZONE, STICK AND RUMBLE APPLY AT ONCE."} },
     { "SOUND", { {"AUDIO LATENCY *", S_LATENCY}, {"VOLUME *", S_VOLUME} },
@@ -456,7 +567,12 @@ static int om_write_page_lay(int p)
     BUTTONITEM(8, 223, 30, 35, 163841);        /* I02 back arrow */
     BUTTONITEM(484, 222, 30, 35, 147457);      /* I03 tick */
     if (p == P_ROOT) {
-        for (i = 0; i < nr; i++) BUTTONITEM(165, 48 + 30 * i, 200, 24, 513);
+        for (i = 0; i < nr; i++) BUTTONITEM(165, 46 + 26 * i, 200, 24, 513);
+    } else if (nr > 6) {   /* 0.7.0: a long page (Visuals): closer rows, notes between the back arrow and the tick */
+        for (i = 0; i < nr; i++) {
+            TEXTITEM(30, 46 + 19 * i, 260, 11, 8449, "FONT_STAT_LARGE", "COLOUR_DEF_WHITE", "COLOUR_DEF_WHITE");
+            TEXTITEM(300, 43 + 19 * i, 200, 18, 8220, "FONT_STAT_LARGE", "COLOUR_DEF_WHITE", "COLOUR_DEF_BLACK");
+        }
     } else {
         for (i = 0; i < nr; i++) {
             TEXTITEM(30, 55 + 28 * i, 260, 11, 8449, "FONT_STAT_LARGE", "COLOUR_DEF_WHITE", "COLOUR_DEF_WHITE");
@@ -466,8 +582,10 @@ static int om_write_page_lay(int p)
     for (i = 0; i < nn; i++) {
         if (p == P_RESTART && i < 2)                 /* the question: large, centred, as the game's pop-up lines */
             TEXTITEM(13, 75 + 34 * i, 505, 25, 4, "FONT_STAT_TITLE_LARGE", "COLOUR_DEF_WHITE", "COLOUR_DEF_WHITE");
+        else if (nr > 6)
+            TEXTITEM(45, 240 + 14 * i, 420, 12, 257, "FONT_STAT_SMALL", "COLOUR_DEF_LIGHTGREY", "COLOUR_DEF_WHITE");
         else
-            TEXTITEM(30, p == P_RESTART ? 172 : (p == P_ROOT ? 205 : 172) + 14 * i, 470, 12,
+            TEXTITEM(30, p == P_RESTART ? 172 : (p == P_ROOT ? 205 : nn > 3 ? 158 : 172) + 14 * i, 470, 12,
                      257, "FONT_STAT_SMALL", "COLOUR_DEF_LIGHTGREY", "COLOUR_DEF_WHITE");
     }
 #undef ADD

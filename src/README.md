@@ -24,7 +24,7 @@ build time, e.g. `0.1.0 Debug (20261110.1048)`. Output:
 | Logs (`launcher.log`, `nba99core.log`, `glide2x.log`, `timing.log`, `eacsnd.log`) | off (`Log=1` in a section turns one on) | on |
 | Crash report | none (normal Windows behaviour) | log entry, `crash\nba99_<date>_<time>.txt` and `.dmp`, game closed cleanly, launcher shows where the report is |
 | System report at start (versions of our files, sizes of the game's DLLs, Windows or Wine version, CPUs, RAM, GPUs, displays, nba99fix.ini settings) | no | yes |
-| Diagnostics: `CrashTest`, `CrashDumpFull`, `LogFileOpens`, `ThreadDump`, `WatchAddr`, `ProfileStalls`, `ThrashLog`, `EacsndLog` | compiled out | available |
+| Diagnostics: `CrashTest`, `CrashDumpFull`, `LogFileOpens`, `ThreadDump`, `WatchAddr`, `ProfileStalls`, `ThrashLog`, `EacsndLog`, `Probe07` (0.7.0 probes: `nba99core/probe07.inc`, `glide2x/gl_probe.inc`, `tools/voodooa_strings.py`) | compiled out | available |
 | Compiler | -O2, stripped | -O1 -g, frame pointers, symbols kept |
 
 Logs go to a folder per game start, `logs\<YYYY-MM-DD_HHMMSS>_<version>_<Main|Debug>_<computer>\`;
@@ -292,7 +292,9 @@ stack log in glide2x (`focus_stack`: the call chain on each WM_ACTIVATE / WM_ACT
 Our settings in the game's own menus, as 98's Enhanced Options, but built the 99 way: NBA Live 99 makes every
 front-end screen from a text layout (`*.lay`) through its layout manager ("Layman", 0x4C8DF0 and on) and EA's
 controls in `CTRLS.DLL`, and is event driven. Our pages use the same calls, so they look and behave like the game's
-Rules and Options pop-ups. v1.1 exe only; `OptionsMenu=0` turns it off.
+Rules and Options pop-ups. v1.1 exe only; `OptionsMenu=0` turns it off. 0.7.0 adds the Visuals page (second
+on the first page; with more than six rows a page uses 19-pixel rows and puts its notes between the back arrow
+and the tick).
 
 - **Button:** ENHANCED, fourth in the row under the main menu (RULES x 53, OPTIONS x 193, DETAILS x 333, ours x 473,
   all y 381). The game's `gsetup.lay` is served by name (the CreateFileA, GetFileAttributesA and FindFirstFileA
@@ -394,6 +396,87 @@ Under VOODOOA (Wine): VOODOOA loads glide2x.dll twice (grGlideInit, grGlideShutd
 then calls grSstWinOpen with the game's window, res 7 (640x480), and draws. Every Glide name VOODOOA asks for (60,
 including grSstScreenWidth/Height, grSstVRetraceOn, grBufferNumPending, grSstControl and
 grTexDownloadMipMapLevelPartial) is implemented in glide2x.
+
+## 3D and visuals (0.7.0)
+
+Everything stays on the Glide route (EA's VOODOOA over our glide2x); nothing needed our own THRASH driver. Design
+and every address: Project docs `nba99-0.7-research.md`, `nba99-0.7-widescreen.md`, `nba99-0.7-widescreen-gaps.md`
+(wins where they differ) and `nba99-0.7-patchpoints.md`; record of the work: `nba99-stage7-progress.md`. Every
+0.7.0 code patch is checked byte for byte against v1.1 and is an in-place 5-byte call or jmp or a 4-byte operand,
+except the 6-byte entry hook at 0x40BB40 and the 6-byte loop-head patch at 0x4A253E.
+
+- **Picture markers** (`nba99core/markers.inc`; stats version 4): glide2x only sees triangles, so thunks around
+  EA's render calls say which part of a frame is drawn: `match_3d` (0x40BFA1 renderworld, 0x40C21F the
+  world-only tail jump), `draw_2d` (after the world), `ws_hud` (after draw_arrows 0x40C00D; before
+  overlay_updateall 0x40C012 and renderhead 0x40C034; in the front end after the renderfebg call at 0x4889F7
+  that returns 0, and before ferender_updateportraits 0x4BC9C0), `fe_over_match` (around pause_overlay 0x42EB54,
+  betweenperiods' domainloop 0x42F41C, dogame's go_to_frontend 0x430056). glide2x clears the per-frame ones at
+  each swap. The renderworld thunk also makes a C call (`mk_frame`, registers, flags and FPU kept) for settings
+  that change on the game thread.
+- **Distance detail** (`nba99core/detail.inc`, `[nba99] DistanceDetail`): Full redirects the two Player Detail
+  reads in draw3dplayer3rash (whole instructions 0x4AC80C and 0x4ACBEA) to a byte of ours (2) and forces the miplevel
+  (0x6144F4 = 0); Auto scales the switch points 0x5DAD60/64 by the render height over 480; Original is as shipped.
+  Applied in `mk_frame`; the options page changes it live.
+- **Reflections key** (`detail.inc`, `[nba99] ReflectionsKey`): the Details table's entries 3 and 4 share the
+  string `glassreflections_fe`; `fixed` points entry 3's key (0x615484) at `reflections_fe` before the game reads
+  nba99.ini.
+- **Filtering** (glide2x `get_sampler`, `build_texture`; `[glide] Filter`): the game sends one level per texture
+  (grTexDownloadMipMapLevelPartial) and asks for bilinear with mipmapping; we make the mip chain ourselves,
+  alpha-weighted, and cut-out textures (alpha only 0 or 255) keep their alpha-test coverage (GEQUAL 16) at every
+  level. Only 3D draws (markers: not `draw_2d`, `ws_hud` or `ws_flat`) get the chosen mode and all levels;
+  everything else is sampled as the game set it.
+- **Anti-aliasing** (`[glide] MSAA`, `AlphaToCoverage`, `Supersampling`): multisampled colour and depth
+  targets, resolved only when read (present, CRT, menu snapshot); the game's readbacks (start-up tests, replay
+  player pick, menus) take sample 0 (`ps_readback_ms`); supersampling draws larger and downscales with a 4x4-tap
+  box (`ps_present_ss`), off while the CRT filter is on; targets capped at 16384 pixels and 1.5 GB.
+- **Widescreen** (`nba99core/widescreen.inc`; `[glide] Widescreen`, `WideCap`, `WideFrontEnd`, `WidePauseDim`,
+  `WideHud`; Debug `HudProbe`):
+  Hor+. The entry hook at setrenderwindow 0x40BB40 sets our horizontal multiplier, which the fmul at 0x40BBF9
+  reads (its operand 0x40BBFB redirected; the vertical fmul and 0x5D40DC are untouched), to
+  atan(tan(old) x r) for r = aspect / (4/3), when the angle is 45.0, the window full height and full width or a
+  split-screen half, and it is a match frame or the front end (with WideFrontEnd); the replay inset, the 22
+  degree portraits and front ends from a match stay as shipped. renderfebg draws with whatever projection was left,
+  so the 0x4889F7 thunk calls setrenderwindow again with the saved arguments (0x63CC58..0x63CC68) when the state
+  should change. glide2x draws into a window-shaped target: the wide layer (viewport the whole target) while
+  `ws_wide` and not `ws_hud`, else the centred 4:3 layer; a whole-window clear clears the whole target; LFB
+  reads and writes and the menu layer use the 4:3 area; frames with nothing wide get black side strips; at the
+  start of a front end over a match the last match frame is kept, and drawn at the sides darkened only if that
+  screen draws no wide arena (since RC 2 front ends over a match are widened like the main menu). Names, IDs and
+  fatigue bars (0x4A6CC2 around drawnames; 0x4A253E, its player loop head, sets the anchor from 0x673830) and edge
+  arrows (0x40B4AE, anchor EBX) are squeezed about their own x so they keep their 4:3 width. In split screen the
+  HUD of each half is drawn at 4:3 size and moved with its half, and the divider (0x40BEF6, 0x40BF0E) is
+  squeezed about x 320. The menus' bottom bar (game rows 435 to 479) is carried across the side strips
+  (`band_check`, `band_draw`, `ps_band`) when the menu layer's mask shows the game drew it, or on a
+  whole-picture frame when either outer column matches the bar last seen: from the bar's own picture
+  (`gl_wsui.inc`: ART\FRONTEND\FOREGRND\MISC\1BOTTOM.FSH read from the game folder at run time, used once its
+  left column matches the game's; columns 0 to 110 repeat without a join, the right side starts at the column
+  that follows the bar's last column best), else stretched from the outer columns. The CRT source is as wide
+  as the picture; glide2x publishes where the picture is shown (`pic_*`, `wpic_*` in the stats; the CRT
+  filter's VGA preset draws it smaller), and nba99core's MouseMap uses that. Mouse messages for the game window
+  are mapped as they leave its thread's queue (nba99core `WH_GETMESSAGE`, `mouse_pre`), because a pop-up's
+  message loop reads them there (EACT_HandleMouse 0x517C30); glide2x then only clamps them. Menu cursor beside
+  the 4:3 area: the game's mouse hook (0x5164F0) puts the cursor back in 640x480 with SetCursorPos after every
+  move; while glide2x can draw the cursor (`cur_free`) nba99core keeps the real x within the shown picture.
+  While the pointer is beside the 4:3 area or the game's cursor would be cut at its edge (`cur_out`), thunks on
+  mouse_draw (0x486D40, calls 0x4886BD and 0x488720; with no saved background in this path, skipping is clean)
+  skip the game's cursor and glide2x draws NBAMOUSE.FSH (22x23, read at run time) at the pointer.
+  Instant replay screen (byte 0x61271C): setrenderwindow widens its window 62..640 x 0..419 to the right edge
+  (r = (640r - 62)/578, `ws_wide` = 2, `ws_replay` in the stats); glide2x draws it on layer 2 and maps the 2D
+  piecewise (`common/nba99_wsmap.h`, also in the shaders): toolbar x 0..62 at the left edge, the strip below
+  y 419 with the camera group left, playback centred under the replay and the clock and tick at the right edge,
+  gaps tiled from x 264..272. LFB, readback, menu layer and both mouse paths use the same map. Title: a marker
+  thunk at 0x4CA2D2 (call 0x4E82D0) sets `ws_title`; at compose time glide2x crops the picture to fill
+  (`ps_title`, centred on the logo) and blends the copyright line back in. The loading screen after a match is
+  the same picture (simpleloadscreen 0x4C3890, calls 0x4022EE and 0x4F9FED): `ws_title` = 3, kept after the
+  call while the game loads and cleared by glide2x at the next draw once shown; its LOADING caption is blended
+  back too. Alpha to coverage: a sample that passes the alpha test is solid (the shader sharpens alpha around
+  the test value), so textures with partial alpha are no longer see-through. Match HUD (`WideHud=edges`): each
+  frame's HUD draws are grouped by touching boxes; next frame a group wholly in the left or right third moves to
+  that edge, others stay centred; a piece steady 15 frames at a side keeps it when grouped with a centre banner.
+- **VSync** (`[glide] VSync`, default 0): VSync 1 presents with sync and QueueSkip clears a waiting frame.
+- **Options page:** Visuals in Enhanced Options (ten rows with Match HUD, closer row spacing; see below).
+- **Debug:** `Probe07=1` adds the probes of A (`probe07.inc`, `gl_probe.inc`), a miplevel tally, marker tallies,
+  and `ws probe` lines for setrenderwindow calls and decisions.
 
 ## THRASH call log (thrash_log/, 3rash\voodoologa.dll, Debug)
 

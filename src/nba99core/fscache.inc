@@ -123,6 +123,14 @@ static BOOL WINAPI h_GetDiskFreeSpaceA(LPCSTR root, LPDWORD spc, LPDWORD bps, LP
     {
         DWORD a = 0, b = 0, c = 0, d = 0;
         BOOL ok = fsc_GetDiskFreeSpaceA(root, &a, &b, &c, &d);
+        if (ok && a && b) {
+            /* RC 4: as Windows 95/98 did, at most 2 GB: the game multiplies these in 32 bits, and a large
+               free space can wrap to under its 75 MB warning (seen in the cloud: 25 GB free gave EA's
+               "less than 75 MB free" box at start) */
+            unsigned long long per = (unsigned long long)a * b, cap = 0x7FFF0000ull / per;
+            if (c > cap) c = (DWORD)cap;
+            if (d > cap) d = (DWORD)cap;
+        }
         if (ok) {
             EnterCriticalSection(&g_fsc_cs);
             if (i >= 0) {

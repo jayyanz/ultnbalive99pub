@@ -14,6 +14,7 @@
  */
 #include "nba99_cxx.h"   /* C++ build settings, first (0.7.15) */
 #include "gl_internal.h"
+#include "nba99_stats.h"
 
 NBA99_C_BEGIN
 typedef BOOL (WINAPI *ClientToScreen_fn)(HWND, LPPOINT);
@@ -60,13 +61,49 @@ static void *swap_slot(void **slot, void *value)
     return prev;
 }
 
+/* 0.7.0 RC 2: the real cursor in the game window's client pixels (the menu cursor beside the 4:3 area) */
+int win_cursor_client(POINT *p)
+{
+    static ClientToScreen_fn c2s;   /* user32's own: the game's import (o_ClientToScreen) is nba99core's mapping */
+    POINT o;
+    o.x = o.y = 0;
+    if (!c2s) c2s = (ClientToScreen_fn)(void *)GetProcAddress(GetModuleHandleA("user32.dll"), "ClientToScreen");
+    if (!g_hwnd || !c2s || !GetCursorPos(p) || !c2s(g_hwnd, &o)) return 0;
+    p->x -= o.x; p->y -= o.y;
+    return 1;
+}
+
 /* window pixels -> 640x480 Glide pixels */
+/* window client pixels -> the game's 640x480 pixels, as map_mouse does without the core's mapping
+   (Debug mouse check, RC 4) */
+void win_map_client(int x, int y, int *gx, int *gy)
+{
+    int px = G.pic_w > 0 ? G.pic_x : G.view_x, py = G.pic_w > 0 ? G.pic_y : G.view_y;
+    int pw = G.pic_w > 0 ? G.pic_w : G.view_w, ph = G.pic_w > 0 ? G.pic_h : G.view_h;
+    if (G.rep && G.wv_w > 0 && G.wv_h > 0) {
+        double s = G.wv_h / 480.0, g = (y - G.wv_y) / s;
+        x = (int)nba99_rep_v2g((x - G.wv_x) / s, g, G.wv_w / s);
+        y = (int)g;
+    } else if (pw > 0 && ph > 0) {
+        x = (int)(((long long)(x - px) * FB_W) / pw);
+        y = (int)(((long long)(y - py) * FB_H) / ph);
+    }
+    *gx = x < 0 ? 0 : x > FB_W - 1 ? FB_W - 1 : x;
+    *gy = y < 0 ? 0 : y > FB_H - 1 ? FB_H - 1 : y;
+}
+
 static LPARAM map_mouse(LPARAM lp)
 {
     int x = (short)LOWORD(lp), y = (short)HIWORD(lp);
     int px = G.pic_w > 0 ? G.pic_x : G.view_x, py = G.pic_w > 0 ? G.pic_y : G.view_y;
     int pw = G.pic_w > 0 ? G.pic_w : G.view_w, ph = G.pic_w > 0 ? G.pic_h : G.view_h;
-    if (pw > 0 && ph > 0) {
+    nba99_stats *st = gl_core_stats();
+    if (st && st->mouse_pre) {   /* 0.7.0 RC 2: nba99core mapped it as it left the queue */
+    } else if (G.rep && G.wv_w > 0 && G.wv_h > 0) {   /* 0.7.0: the replay screen's full-width layout */
+        double s = G.wv_h / 480.0, gy = (y - G.wv_y) / s;
+        x = (int)nba99_rep_v2g((x - G.wv_x) / s, gy, G.wv_w / s);
+        y = (int)gy;
+    } else if (pw > 0 && ph > 0) {
         x = (int)(((long long)(x - px) * FB_W) / pw);
         y = (int)(((long long)(y - py) * FB_H) / ph);
     }
@@ -229,7 +266,11 @@ static BOOL WINAPI h_ClientToScreen(HWND h, LPPOINT p)
     if (h == g_hwnd && p && G.view_w > 0 && G.view_h > 0) {
         int px = G.pic_w > 0 ? G.pic_x : G.view_x, py = G.pic_w > 0 ? G.pic_y : G.view_y;
         int pw = G.pic_w > 0 ? G.pic_w : G.view_w, ph = G.pic_w > 0 ? G.pic_h : G.view_h;
-        p->x = px + (LONG)(((long long)p->x * pw) / FB_W);
+        if (G.rep && G.wv_w > 0 && G.wv_h > 0) {   /* 0.7.0: the replay screen's full-width layout */
+            double s = G.wv_h / 480.0;
+            p->x = G.wv_x + (LONG)(nba99_rep_g2v(p->x, p->y, G.wv_w / s) * s);
+        } else
+            p->x = px + (LONG)(((long long)p->x * pw) / FB_W);
         p->y = py + (LONG)(((long long)p->y * ph) / FB_H);
     }
     return o_ClientToScreen(h, p);

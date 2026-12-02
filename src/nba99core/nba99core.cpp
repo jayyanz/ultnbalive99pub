@@ -68,6 +68,22 @@
  *     the menus. rumble.inc vibrates the pad of the human concerned on dunks,
  *     blocks, steals, contact and other named game events.
  *
+ * 12. 0.7.0 probes (probe07.inc, Debug build only): [nba99] Probe07=1 logs the
+ *     start-up capability bytes after startthrash and the game's
+ *     setrenderwindow calls; glide2x logs its own probes with the same key.
+ *
+ * 13. Picture markers (markers.inc, 0.7.0): thunks around EA's render calls
+ *     tell glide2x, through the shared statistics, which part of a frame is
+ *     being drawn (match 3D, 2D, HUD, front end, a front end over a match).
+ *
+ * 14. Distance detail (detail.inc, 0.7.0): [nba99] DistanceDetail full (default),
+ *     auto or original: which player model and texture the game picks by depth.
+ *
+ * 15. Widescreen (widescreen.inc, 0.7.0): Hor+ for the match and front-end 3D
+ *     (setrenderwindow's horizontal half-angle), at the aspect glide2x reports;
+ *     names, IDs, fatigue bars and edge arrows marked for glide2x to keep at
+ *     their 4:3 width. Settings are glide2x's ([glide] Widescreen and so on).
+ *
  * Settings: nba99fix.ini next to the exe, section [nba99] (all optional);
  * gamepads in [input].
  * Log: logs\<session>\nba99core.log (Debug build, or Log=1).
@@ -82,6 +98,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <ctype.h>
+#include <math.h>
 #include "nba99_build.h"
 
 NBA99_C_BEGIN
@@ -990,6 +1007,9 @@ static HRESULT WINAPI h_DirectDrawCreate(GUID *g, void **out, void *outer)
 #include "optmenu.inc"        /* Enhanced Options: our settings pages in the game's menus (0.6.0) */
 #include "skip_screens.inc"   /* skip the licence screen and the intro movies (0.6.0) */
 #include "savemap.inc"        /* shared save slots, each roster set's DEFAULT kept apart (0.6.0) */
+#include "detail.inc"         /* distance detail for players: full, auto, original (0.7.0) */
+#include "widescreen.inc"     /* widescreen: Hor+ 3D, names and edge arrows squeezed (0.7.0) */
+#include "markers.inc"        /* picture markers for glide2x: match 3D, 2D, HUD, front ends (0.7.0) */
 
 /* ------------------------------------------------------------------------- */
 /* LoadLibraryA: modules the game loads (the THRASH driver, CTRLS.DLL,       */
@@ -1063,6 +1083,7 @@ static void setup_affinity(void)
 
 #if NBA99_DEBUG
 #include "diag.inc"          /* Debug build: crash reports, thread dumps, watches, stall profiler */
+#include "probe07.inc"       /* Debug build: 0.7.0 probes ([nba99] Probe07=1) */
 #else
 static void start_thread_dump(void) {}
 #endif
@@ -1190,6 +1211,13 @@ static void init(HINSTANCE self)
     optmenu_setup();
     skip_screens_setup();
     savemap_setup(exe);
+    markers_setup();
+    widescreen_setup();
+    detail_setup();
+    reflkey_setup();
+#if NBA99_DEBUG
+    probe07_setup();
+#endif
 
     g_keep_desktop = ini_int("KeepDesktopMode", 1);
     if (g_keep_desktop) {
@@ -1239,6 +1267,9 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
         fscache_report();
         tempbuf_report();
         spchmem_report();
+#if NBA99_DEBUG
+        probe07_report();
+#endif
     }
     return TRUE;
 }
