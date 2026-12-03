@@ -82,6 +82,7 @@ static ID3D11ShaderResourceView *lfb_srv;
 static ID3D11PixelShader *ps_menu;
 static void ml_create(void);
 static void ml_release(void);
+static void fs_release(void);   /* gl_feside.inc (0.7.1) */
 static int g_probe_all;   /* Debug: NBA99_LFB_PROBE=1 logs every LFB write and every LFB read (set in d3d_open) */
 static ID3D11Texture2D *rb_tex, *rb_staging;
 static ID3D11RenderTargetView *rb_rtv;
@@ -272,6 +273,8 @@ static void create_resources(void)
          G.msaa > 1 ? (G.msaa == 8 ? "8x" : G.msaa == 4 ? "4x" : "2x") : "off",
          G.ss > 1.0f ? "" : "off", G.ss > 1.0f ? (G.ss == 1.5f ? "1.5x" : G.ss == 2.0f ? "2x" : G.ss == 3.0f ? "3x" : "4x") : "",
          G.rt_w, G.rt_h, G.cfg_a2c && G.msaa > 1 ? "on" : "off");
+    glog("vsync: %s (QueueSkip %s)", G.cfg_vsync ? "on: presents wait for the display's refresh" : "off: our own 60 Hz pacing",
+         G.cfg_queue_skip ? "on" : "off");   /* 0.7.1 */
 
     make_tex2d(FB_W, FB_H, DXGI_FORMAT_R16_UINT, D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_DYNAMIC,
                D3D11_CPU_ACCESS_WRITE, &lfb_tex, &lfb_srv, NULL);
@@ -609,6 +612,7 @@ void d3d_close(void)
     REL(ds_dsv); REL(ds_tex);
     REL(lfb_srv); REL(lfb_tex); REL(rb_rtv); REL(rb_tex); REL(rb_staging);
     ml_release();
+    fs_release();
     REL(pal_srv); REL(pal_tex);
     REL(ws_keep_srv); REL(ws_keep_tex); REL(ps_dim); REL(band_srv); REL(band_tex); REL(ps_band); REL(ps_title); wsui_release(); REL(title_rtv); REL(title_srv); REL(title_tex);
     REL(crt_rtv); REL(crt_srv); REL(crt_tex); REL(ps_crt_down); REL(ps_crt_hyllian); REL(ps_crt_vga);
@@ -1227,6 +1231,7 @@ nba99_stats *gl_core_stats(void) { return core_stats(); }   /* for gl_win.cpp */
 
 #include "gl_shot.inc"            /* Page Down screenshots (0.7.12) */
 #include "gl_menulayer.inc"       /* 99: menus over the full-resolution arena */
+#include "gl_feside.inc"          /* 0.7.1: the menus' 2D beside the 4:3 area */
 #include "gl_pace.inc"            /* Debug pace log (0.3.0) */
 #if NBA99_DEBUG
 #include "gl_probe.inc"           /* Debug 0.7.0 probes ([nba99] Probe07=1) */
@@ -1343,7 +1348,7 @@ void d3d_lfb_upload(int buf, int x, int y, int w, int h)
     if (!ctx) return;
     d3d_flush();
     ws_watch();
-    if (ml_on_write(buf, idx)) { band_check(buf, idx, 1); return; }
+    if (ml_on_write(buf, idx)) { band_check(buf, idx, 1); fs_draw(idx); return; }
     if (NBA99_DEBUG && g_probe_all > 0 && GetTickCount() - G.swap_tick < 30000)
         glog("LFB write: whole 640x480 picture (target %d, swap %lu ms ago)", idx,
              (unsigned long)(GetTickCount() - G.swap_tick));

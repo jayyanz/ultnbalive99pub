@@ -78,6 +78,7 @@ static void load_config(void)
     G.cfg_linear = cfg_int(ini, "LinearScaling", 1); /* final upscale filter */
     G.cfg_menu_linear = cfg_int(ini, "LinearMenus", 1);
     G.cfg_menu_fullres = cfg_int(ini, "MenuFullRes", 1);
+    G.cfg_fe_slide = cfg_int(ini, "FrontEndSlide", 1);   /* 0.7.1: menu panels slide in from beside the 4:3 area */
     G.cfg_shots = cfg_int(ini, "Screenshots", 1);
     G.cfg_log = cfg_int(ini, "Log", NBA99_LOG_DEFAULT);
     G.cfg_overlay = cfg_int(ini, "Overlay", NBA99_DEBUG);

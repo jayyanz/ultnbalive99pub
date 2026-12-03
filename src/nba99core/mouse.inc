@@ -131,7 +131,9 @@ static void mm_u2p(HWND root, POINT *p)
 static HHOOK g_mm_gm_hook;
 #define MM_OURS 0x8000   /* RC 4: in wParam of the mouse messages we post (MK_ flags use only 0x7F) */
 static HWND mm_target(HWND root, POINT p);
+#if NBA99_DEBUG
 static LONG g_mm_fixed;
+#endif
 static LRESULT CALLBACK mm_getmsg(int code, WPARAM wp, LPARAM lp)
 {
     MSG *m = (MSG *)lp;

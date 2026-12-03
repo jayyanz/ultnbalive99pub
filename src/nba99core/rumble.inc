@@ -198,9 +198,14 @@ extern "C" void __cdecl rumble_event(int which, uint32_t eax, uint32_t edx, uint
     pb = b >= 0 ? rumble_slot_of_player(b) : -1;
 #if NBA99_DEBUG
     if (ea != RV_HANGRIM || !rumble_repeat(a, ea))
-    LOG("rumble: %s player %d (pad slot %d)%s%s eax=%08lx edx=%08lx ebx=%08lx", a >= 0 ? g_rv[ea].key : "(repeat)", a, pa + 1,
+    {
+    char who[24];
+    if (pa >= 0) _snprintf(who, sizeof who, "pad slot %d", pa + 1);
+    else lstrcpyA(who, "no pad");
+    LOG("rumble: %s player %d (%s)%s%s eax=%08lx edx=%08lx ebx=%08lx", a >= 0 ? g_rv[ea].key : "(repeat)", a, who,
         eb >= 0 ? ", other player " : "", eb >= 0 ? (pb >= 0 ? "on a pad" : "not on a pad") : "",
         (unsigned long)eax, (unsigned long)edx, (unsigned long)ebx);
+    }
 #endif
     if (a >= 0 && pa >= 0) {
         if (ea == RV_HANGRIM) rumble_hold(pa, ea);

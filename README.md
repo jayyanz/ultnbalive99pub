@@ -5,7 +5,7 @@ with a 16-bit setup program that no longer runs on 64-bit Windows. This project 
 current PCs without changing any of its files: a launcher and a set of DLLs sit next to the game and fix it
 in memory as it runs.
 
-Release 0.7: the game runs as shipped on Windows 10 and 11, with our own sound driver, fast loading from
+Release 0.7.1: the game runs as shipped on Windows 10 and 11, with our own sound driver, fast loading from
 network drives, smooth 60 fps matches, modern gamepads with rumble, two roster sets (the shipped rosters
 with Michael Jordan, and EA's patch rosters with the players it left out), a portable installer, our
 settings in the game's own menus, and in 0.7 sharper 3D (anti-aliasing, texture filtering, full player
@@ -27,7 +27,8 @@ detail) and widescreen.
   the screen edges (Visuals, Match HUD: or keep the whole HUD centred); player names, fatigue bars
   and the arrows to off-screen players keep their shape. The pause menu and the other screens entered from a
   match show the arena wide behind them, like the main menu. In the 3-Point
-  Shootout's split screen each half gets the wider view. Aspects up to 21:9 by default.
+  Shootout's split screen each half gets the wider view. Aspects up to 21:9 by default. Since 0.7.1 menu panels
+  that slide in or out sideways do so all the way from the screen edge, not from the edge of the 4:3 centre.
 - **Picture quality (0.7):** 4x multisample anti-aliasing by default (2x and 8x, alpha to coverage for
   cut-out textures, and supersampling at 1.5x to 4x as options); 16x anisotropic texture filtering for the 3D
   (with Original, Point, Bilinear, Trilinear and lower anisotropic settings), while text, menus and the HUD keep
@@ -224,7 +225,7 @@ The game then fills the team with its staff players. Two of them, Rob Krajcarski
 their names spelt wrongly in EA's speech files, so the commentators only gave their numbers; a correctly
 named copy of your own speech files fixes that (made at install, nothing shipped).
 
-## Known limitations in 0.7
+## Known limitations in 0.7.1
 
 - The installer reads a disc's data track only as the first track (as on the NBA Live 99 disc); .mdf/.mds,
   .nrg and other image formats are not read (mount them, or convert them to .iso).
@@ -242,9 +243,9 @@ named copy of your own speech files fixes that (made at install, nothing shipped
 - The menus themselves are the game's own 640x480 pictures, scaled, and stay 4:3 on a wide screen.
 - The Details screen's Advanced page (Z-buffer and texture formats) has no effect with our graphics: EA's
   3dfx driver does not read those settings.
-- With no sound playback device in Windows (for example a receiver on HDMI that is switched off), the game
-  stops at EA's "Error initializing sound card" message. Turn the device on, or choose another default playback
-  device, before starting the game.
+- With no sound playback device in Windows (for example a receiver on HDMI that is switched off), the game runs
+  silent since 0.7.1 (0.7.0 stopped at EA's "Error initializing sound card" message). Turn the device on, or choose
+  another default playback device, and start the game again for sound.
 - A click on a menu or pop-up while it is still moving into place is ignored, as in the original game; click
   again once it has settled.
 - The game mixes all its sound to stereo (the shipped game has no positioned 3D sounds); on surround
@@ -269,7 +270,7 @@ goes back.
 | Rosters | Roster set (shipped or EA v1.1) |
 | Controls | Gamepads on or off, dead zone, stick (auto, 8-way, raw), rumble strength |
 | Sound | Audio latency, volume |
-| User Interface | Skip intro movies, skip licence screen |
+| User Interface | Skip intro movies, skip licence screen, menu slides (full width or the 4:3 area) |
 
 Settings marked `*` take effect when the game starts. When you leave a page after changing one, the game
 asks "Restart now to apply the changes?": the tick closes the game and starts it again with the new

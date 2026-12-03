@@ -321,6 +321,7 @@ and the tick).
 | | Dead zone, Stick, Rumble (`Deadzone`, `Stick`, `Rumble`) | 10 to 30% in 5s; auto, 8-way, raw; off, low, medium, high | at once |
 | Sound | Audio latency, Volume (`[sound] LatencyMs`, `Volume`) | 20, 40, 60, 80 ms; 10 to 100% in 10s | restart |
 | User Interface | Skip intro movies, Skip licence screen (`[nba99] SkipIntros`, `SkipLicence`) | on, off | next start |
+| User Interface | Menu slides (`[glide] FrontEndSlide`, 0.7.1) | full width, 4:3 area | restart |
 
 - **Restart:** settings marked `*` take effect when the game starts. The core keeps the values the game started
   with; leaving a page (tick or back) whose `*` settings now differ asks "Restart now to apply the changes?" on a
@@ -474,9 +475,31 @@ except the 6-byte entry hook at 0x40BB40 and the 6-byte loop-head patch at 0x4A2
   frame's HUD draws are grouped by touching boxes; next frame a group wholly in the left or right third moves to
   that edge, others stay centred; a piece steady 15 frames at a side keeps it when grouped with a centre banner.
 - **VSync** (`[glide] VSync`, default 0): VSync 1 presents with sync and QueueSkip clears a waiting frame.
-- **Options page:** Visuals in Enhanced Options (ten rows with Match HUD, closer row spacing; see below).
+- **Options page:** Visuals in Enhanced Options (ten rows with Match HUD, closer row spacing; see below). 0.7.1:
+  Menu slides on the User Interface page.
 - **Debug:** `Probe07=1` adds the probes of A (`probe07.inc`, `gl_probe.inc`), a miplevel tally, marker tallies,
   and `ws probe` lines for setrenderwindow calls and decisions.
+
+## Menu slides beside the 4:3 area (0.7.1: nba99core/feslide.inc, glide2x/gl_feside.inc; [glide] FrontEndSlide)
+
+The front end slides panels in and out with transitions (`transition_offsets` 0x487BA0, from
+`drawlist_drawentry` 0x489450, step [0x66D918] 0..79, type [0x66D91C]): entries of the moving group
+(entry +0x24 & [0x66D910]) move 8 game pixels a frame sideways (types 0, 1, 5, 6, 10, 11), 6 up or down
+(2, 3, 7, 8) or zoom about the centre (4, 9), from x -640 or +640 to their place. The game composes its 2D
+into the locked 640x480 picture (EA's 2D library: descriptor 0x62AE9C, pointer +0x20 at 0x62AEBC and a copy
+in the lock descriptor at 0x62AF2C, 1280-byte rows), so a panel showed only once inside the 4:3 area.
+
+- **Extra passes (nba99core):** the call to `drawlist_process` at 0x48871B (ferender_flip, 3D-card branch) is
+  followed, while a sideways transition runs ([0x61386C] set) and glide2x asks for strips (`fs_want`), by four
+  more passes into 640x480 scratch pictures (both pointers switched, then put back): the moving group only
+  (the calls to `drawlist_drawentry` at 0x489810 and 0x489863 go through a filter that skips other entries),
+  x and the entry's clip x moved by +640 (what is at -640..0) and -640 (what is at 640..1280), each over black
+  and over white. `fs_ready`, `fs_left`, `fs_right` in nba99_stats (version 5).
+- **Strips (glide2x):** after the menu layer and the bar tile, the columns beside the 4:3 area (as many game
+  pixels as the screen has there) are taken from the pictures: colour and coverage from the black and white
+  pair (blended text edges keep their colour), drawn over the wide arena with alpha blending.
+- Not changed: EA's clipping and every entry that is not moving, so nothing the game keeps off-screen shows.
+  Tried first and dropped: a wider locked picture (most of the draw list assumes 1280-byte rows).
 
 ## THRASH call log (thrash_log/, 3rash\voodoologa.dll, Debug)
 
@@ -526,6 +549,8 @@ Our replacement for EA's `eacsnd.dll`: the same 16 exports, names and ordinals (
 on an SDL3 audio stream, so DirectSound is no longer loaded. Needs `SDL3.dll` (32-bit, SDL 3.2.26, zlib licence,
 `third_party/`, in both releases) next to the exe. Settings `[sound]`: `LatencyMs` (40), `DeviceFrames` (0),
 `Device` (part of a device name; empty = the Windows default, followed when it changes), `Volume` (100), `Log`.
+0.7.1: when SDL cannot start or no output device can be opened, the game runs silent (its sound is mixed at
+the real rate and dropped, so its sound ticks and voice endings come as usual) instead of EA's sound card error.
 
 - **Stream (as 98):** all mixing happens in `serve()`, which the game calls from its timer (0x56B174) under its sound
   lock. The queue is kept `LatencyMs` ahead with the game's mixer (callback 1), and the game's 100 Hz tick

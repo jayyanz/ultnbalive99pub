@@ -113,6 +113,10 @@ static char g_cfg_device[128];
 /* ---- stream state ---------------------------------------------------------- */
 static SDL_AudioStream *g_stream;
 static int g_running;
+/* 0.7.1: no output device (Windows has none, or it cannot be opened): the game runs silent; its sound is
+   still mixed at the real rate and dropped, so its sound ticks and voice endings come as usual */
+static int g_silent;
+static double g_silent_t0, g_silent_done;
 static int g_rate, g_channels, g_bits, g_shift;     /* the game's format; shift = log2(bytes per frame) */
 static int g_out_ch;                               /* output channels (the device's, up to 8) */
 static int g_target_frames;
@@ -291,7 +295,7 @@ static void fill(int frames)
         float s = g_fbuf[i] * g_master;
         g_fbuf[i] = s > 1.0f ? 1.0f : s < -1.0f ? -1.0f : s;
     }
-    sdl.PutAudioStreamData(g_stream, g_fbuf, (int)(total * sizeof(float)));
+    if (g_stream) sdl.PutAudioStreamData(g_stream, g_fbuf, (int)(total * sizeof(float)));
 }
 
 /* ---- exports ----------------------------------------------------------------- */
@@ -314,7 +318,7 @@ int __stdcall S_caps(int hwnd)
 {
     int caps;
     (void)hwnd;
-    if (!init_sdl()) return -1;
+    if (!init_sdl()) slog("caps: SDL could not start; the game will run silent");
     caps = 0x0F            /* mono8, stereo8, mono16, stereo16 */
          | 0x3E00;         /* 11025, 16000, 22050, 32000, 44100 Hz; no 3D voices (0x20000) */
     slog("caps -> 0x%x", caps);
@@ -329,6 +333,8 @@ int __stdcall S_stop(void)
         slog("stop: %ld serves, %ld underruns, longest gap between serves %.1f ms",
              g_serves, g_underruns, g_max_gap_ms);
     }
+    if (g_silent) slog("stop (silent)");
+    g_silent = 0;
     g_running = 0;
     return 0;
 }
@@ -341,7 +347,10 @@ int __stdcall S_start(int flags_in, int hwnd)
     unsigned flags = (unsigned)flags_in, hi = (flags >> 8) & 0xFF, lo = flags & 0xFF;
     (void)hwnd;
     if (g_running) S_stop();
-    if (!init_sdl()) return -1;
+    if (!init_sdl()) {
+        slog("no sound: SDL could not start; the game runs silent");
+        g_silent = 1;
+    }
 
     if (hi & 0x08) g_rate = 22050;
     else if (hi & 0x04) g_rate = 16000;
@@ -356,19 +365,23 @@ int __stdcall S_start(int flags_in, int hwnd)
     else { slog("start: no sample format in flags 0x%x", flags); return -1; }
     g_shift = (g_channels == 2 ? 1 : 0) + (g_bits == 16 ? 1 : 0);
 
-    dev = pick_device();
-    memset(&dspec, 0, sizeof dspec);
-    sdl.GetAudioDeviceFormat(dev, &dspec, &dframes);
-    g_out_ch = dspec.channels >= 1 ? dspec.channels : 2;
-    if (g_out_ch > MAXCH) g_out_ch = MAXCH;
+    g_out_ch = 2;
+    if (!g_silent) {
+        dev = pick_device();
+        memset(&dspec, 0, sizeof dspec);
+        sdl.GetAudioDeviceFormat(dev, &dspec, &dframes);
+        g_out_ch = dspec.channels >= 1 ? dspec.channels : 2;
+        if (g_out_ch > MAXCH) g_out_ch = MAXCH;
 
-    spec.format = SDL_AUDIO_F32LE;
-    spec.channels = g_out_ch;
-    spec.freq = g_rate;
-    g_stream = sdl.OpenAudioDeviceStream(dev, &spec, NULL, NULL);
-    if (!g_stream) {
-        slog("ERROR: could not open the audio device: %s", sdl.GetError());
-        return -1;
+        spec.format = SDL_AUDIO_F32LE;
+        spec.channels = g_out_ch;
+        spec.freq = g_rate;
+        g_stream = sdl.OpenAudioDeviceStream(dev, &spec, NULL, NULL);
+        if (!g_stream) {
+            slog("no sound: could not open the audio device (%s); the game runs silent", sdl.GetError());
+            g_silent = 1;
+            g_out_ch = 2;
+        }
     }
 
     g_target_frames = (g_rate * g_cfg_latency_ms / 1000) & ~15;
@@ -388,6 +401,14 @@ int __stdcall S_start(int flags_in, int hwnd)
 
     /* start with half the queue as silence (EA's DLL starts with a cleared buffer);
        the game's mixer is only ever called from serve() */
+    if (g_silent) {
+        g_silent_t0 = now_ms();
+        g_silent_done = 0;
+        g_running = 1;
+        slog("start (silent): flags 0x%x -> %d Hz, %d-bit, %s; Volume=%d", flags, g_rate, g_bits,
+             g_channels == 2 ? "stereo" : "mono", g_cfg_volume);
+        return 0;
+    }
     memset(g_fbuf, 0, (size_t)(g_target_frames / 2) * g_out_ch * sizeof(float));
     sdl.PutAudioStreamData(g_stream, g_fbuf, (int)((size_t)(g_target_frames / 2) * g_out_ch * sizeof(float)));
     sdl.ResumeAudioStreamDevice(g_stream);
@@ -407,8 +428,21 @@ int __stdcall S_serve(void)
 {
     int queued, need;
     double t;
-    if (!g_running || !g_stream) return 0;
+    if (!g_running) return 0;
     t = now_ms();
+    if (g_silent) {   /* mix what a device would have played by now, and drop it */
+        double due = (t - g_silent_t0) * g_rate / 1000.0;
+        g_serves++;
+        if (due - g_silent_done > g_target_frames * 4) g_silent_done = due - g_target_frames;   /* after a long gap */
+        while (due - g_silent_done >= 16) {
+            int n = (int)(due - g_silent_done) & ~15;
+            if (n > g_buf_frames) n = g_buf_frames;
+            fill(n);
+            g_silent_done += n;
+        }
+        return 0;
+    }
+    if (!g_stream) return 0;
     if (g_last_serve_ms > 0 && t - g_last_serve_ms > g_max_gap_ms) g_max_gap_ms = t - g_last_serve_ms;
     g_last_serve_ms = t;
     g_serves++;
