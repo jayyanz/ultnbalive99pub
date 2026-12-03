@@ -209,10 +209,12 @@ static int om_next_in(const int *list, int n, int cur)
 enum { S_WINDOWED, S_RES, S_CRT, S_OVERLAY, S_ROSTERS, S_PADS, S_DEADZONE, S_STICK, S_RUMBLE, S_LATENCY, S_VOLUME,
        S_SKIPINTROS, S_SKIPLICENCE,
        S_MSAA, S_A2C, S_SS, S_FILTER, S_DDETAIL, S_REFLKEY, S_VSYNC, S_WIDE, S_WIDECAP, S_WIDEHUD,   /* 0.7.0 Visuals */
+       S_MENUSLIDE,                                                                              /* 0.7.1 */
        S_COUNT };
 /* 1 = takes effect when the game starts (marked * on the pages, and the restart question) */
 static const int k_om_restart[S_COUNT] = { 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0,
-                                           1, 1, 1, 1, 0, 1, 1, 1, 1, 1 };
+                                           1, 1, 1, 1, 0, 1, 1, 1, 1, 1,
+                                           1 };
 
 static const int k_om_res[][2] = {
     {0, 0}, {640, 480}, {800, 600}, {1024, 768}, {1280, 960}, {1440, 1080}, {1600, 1200}, {1920, 1440}, {2560, 1920},
@@ -324,6 +326,7 @@ static void om_text(int set, char *b, int cap)
     case S_LATENCY: _snprintf(b, cap, "%d MS", om_int("sound", "LatencyMs", 40)); break;
     case S_VOLUME: _snprintf(b, cap, "%d%%", om_int("sound", "Volume", 100)); break;
     case S_SKIPINTROS: _snprintf(b, cap, "%s", om_int("nba99", "SkipIntros", 1) ? "ON" : "OFF"); break;
+    case S_MENUSLIDE: _snprintf(b, cap, "%s", om_int("glide", "FrontEndSlide", 1) ? "FULL WIDTH" : "4:3 AREA"); break;
     case S_SKIPLICENCE: _snprintf(b, cap, "%s", om_int("nba99", "SkipLicence", 1) ? "ON" : "OFF"); break;
     case S_MSAA:
         i = om_int("glide", "MSAA", 4);
@@ -424,6 +427,7 @@ static void om_next(int set)
     case S_LATENCY: om_set_int("sound", "LatencyMs", om_next_in(k_om_latency, 4, om_int("sound", "LatencyMs", 40))); break;
     case S_VOLUME: om_set_int("sound", "Volume", om_next_in(k_om_volume, 10, om_int("sound", "Volume", 100))); break;
     case S_SKIPINTROS: om_set_int("nba99", "SkipIntros", !om_int("nba99", "SkipIntros", 1)); break;
+    case S_MENUSLIDE: om_set_int("glide", "FrontEndSlide", !om_int("glide", "FrontEndSlide", 1)); break;
     case S_SKIPLICENCE: om_set_int("nba99", "SkipLicence", !om_int("nba99", "SkipLicence", 1)); break;
     case S_MSAA: {
         int m = om_int("glide", "MSAA", 4);
@@ -508,8 +512,10 @@ static const om_page k_om_pages[P_COUNT] = {
       {OM_NOTE_RESTART, "DEAD ZONE, STICK AND RUMBLE APPLY AT ONCE."} },
     { "SOUND", { {"AUDIO LATENCY *", S_LATENCY}, {"VOLUME *", S_VOLUME} },
       {OM_NOTE_RESTART, "THE GAME'S OWN VOLUMES ARE ON ITS OPTIONS SCREEN."} },
-    { "USER INTERFACE", { {"SKIP INTRO MOVIES", S_SKIPINTROS}, {"SKIP LICENCE SCREEN", S_SKIPLICENCE} },
-      {"THE SKIPS APPLY THE NEXT TIME THE GAME STARTS."} },
+    { "USER INTERFACE", { {"SKIP INTRO MOVIES", S_SKIPINTROS}, {"SKIP LICENCE SCREEN", S_SKIPLICENCE},
+                          {"MENU SLIDES *", S_MENUSLIDE} },
+      {"THE SKIPS APPLY THE NEXT TIME THE GAME STARTS.",
+       "MENU SLIDES: PANELS SLIDE IN FROM THE SCREEN EDGE ON A WIDE SCREEN.", OM_NOTE_RESTART} },
     /* the restart question, as one of our pages: the game's own pop-up cannot open over a pop-up */
     { "RESTART", {}, {"RESTART NOW TO APPLY", "THE CHANGES?",
                       "TICK: RESTART NOW.  CROSS: LATER (THEY APPLY AT THE NEXT START)."} },

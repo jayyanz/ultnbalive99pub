@@ -161,6 +161,16 @@ static void cu_load(void)
     else glog("widescreen: NBAMOUSE.FSH not as expected; the menu cursor stays in the 4:3 area");
 }
 
+/* 0.7.1: the pointer moved into the whole shown picture (where the cursor beside the 4:3 area is drawn) */
+static void cu_clamp(POINT *p)
+{
+    int m = 4 * G.pic_w / FB_W;
+    if (p->x < G.wv_x) p->x = G.wv_x;
+    if (p->x > G.wv_x + G.wv_w - 1 - m) p->x = G.wv_x + G.wv_w - 1 - m;
+    if (p->y < G.wv_y) p->y = G.wv_y;
+    if (p->y > G.wv_y + G.wv_h - 1 - m) p->y = G.wv_y + G.wv_h - 1 - m;
+}
+
 /* at the swap: may the cursor leave the 4:3 area, is it beside it, and draw it there */
 static void cursor_side(int idx)
 {
@@ -188,9 +198,14 @@ static void cursor_side(int idx)
         rep = 1;
         out = win_cursor_client(&p) && p.x >= G.wv_x && p.x < G.wv_x + G.wv_w;
         free_ = 0;
-    } else if (free_ && win_cursor_client(&p))
-        out = (p.x < G.pic_x || p.x + (cu_w - cu_hx) * G.pic_w / FB_W > G.pic_x + G.pic_w) &&   /* or the game's would be cut */
-              p.x >= G.wv_x && p.x < G.wv_x + G.wv_w;
+    } else if (free_ && win_cursor_client(&p)) {
+        /* 0.7.1: a pointer beyond the whole shown picture (the bars beside a CRT-filtered or capped picture)
+           counts as at its edge: the cursor stays there instead of going back to the game's, clamped at the
+           4:3 edge (1920x1080 with CRT auto: picture 106..1814 of 1920). At the right and bottom it stops 4 game
+           pixels short of the edge, as the game's own clamp (636, 476) does, so a part of it stays in view */
+        cu_clamp(&p);
+        out = p.x < G.pic_x || p.x + (cu_w - cu_hx) * G.pic_w / FB_W > G.pic_x + G.pic_w;   /* or the game's would be cut */
+    }
     (void)rep;
 #if NBA99_DEBUG
     {   /* RC 4 mouse check: the game's own cursor against the pointer, in menus. The game follows a moving
@@ -205,14 +220,29 @@ static void cursor_side(int idx)
             if (q.x != lastp.x || q.y != lastp.y) { lastp = q; since = GetTickCount(); done = 0; }
             else if (!done && GetTickCount() - since >= 300) {
                 long gx = *(const long *)(b + 4), gy = *(const long *)(b + 8);
-                int ex, ey, d;
+                int ex, ey, d, sx, sy, cx, cy, ds;
                 win_map_client(q.x, q.y, &ex, &ey);
                 d = abs((int)gx - ex) + abs((int)gy - ey);
+                /* 0.7.1: also where the cursor is seen: ours at the pointer when out, else the game's position in
+                   the picture; it must match the pointer, moved into the shown picture */
+                if (out) {   /* ours: at the pointer, moved into the shown picture */
+                    POINT c = q;
+                    cu_clamp(&c);
+                    cx = c.x; cy = c.y;
+                } else {     /* the game's: at the pointer, moved into the game's picture */
+                    cx = q.x < G.pic_x ? G.pic_x : q.x > G.pic_x + G.pic_w - 1 ? G.pic_x + G.pic_w - 1 : q.x;
+                    cy = q.y < G.pic_y ? G.pic_y : q.y > G.pic_y + G.pic_h - 1 ? G.pic_y + G.pic_h - 1 : q.y;
+                }
+                if (out || G.rep) { sx = p.x; sy = p.y; }
+                else { sx = G.pic_x + (int)(gx * G.pic_w / FB_W); sy = G.pic_y + (int)(gy * G.pic_h / FB_H); }
+                ds = abs(sx - cx) + abs(sy - cy);
+                if (G.rep) ds = 0;   /* the replay screen's own layout: the game check above covers it */
                 done = 1;
-                if (d > 2) nbad++; else nok++;
-                if (d > 2 || nok + nbad <= 400)
-                    glog("mouse check: pointer %ld,%ld held, game at %ld,%ld, expected %d,%d: %s (%d right, %d wrong so far)%s",
-                         (long)q.x, (long)q.y, gx, gy, ex, ey, d > 2 ? "WRONG" : "right", nok, nbad, G.rep ? ", replay screen" : "");
+                if (d > 2 || ds > 2 * G.pic_w / FB_W + 2) nbad++; else nok++;
+                if (d > 2 || ds > 2 * G.pic_w / FB_W + 2 || nok + nbad <= 400)
+                    glog("mouse check: pointer %ld,%ld held, game at %ld,%ld, expected %d,%d; seen at %d,%d, expected %d,%d (%s): %s (%d right, %d wrong so far)%s",
+                         (long)q.x, (long)q.y, gx, gy, ex, ey, sx, sy, cx, cy, out ? "ours" : "the game's",
+                         d > 2 || ds > 2 * G.pic_w / FB_W + 2 ? "WRONG" : "right", nok, nbad, G.rep ? ", replay screen" : "");
             }
         }
     }

@@ -287,6 +287,11 @@
 ; move out to the screen edges, banners stay centred; centre = the whole HUD
 ; stays in the 4:3 centre.
 ;WideHud=edges
+; Menu panels on a wide screen (0.7.1): 1 (default) = panels that slide in or
+; out sideways are shown all the way from the screen edge; 0 = they appear at
+; the edge of the 4:3 centre, as before. Also on the Enhanced Options User
+; Interface page (Menu slides).
+;FrontEndSlide=1
 ;@debug
 ; Log each new match HUD piece to logs\glide2x.log with a screenshot (1 = on;
 ; default 0)

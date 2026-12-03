@@ -19,12 +19,13 @@
  * frame the game is drawing: match 3D, 2D, HUD, a front end over a match), widescreen fields and the
  * picture settings glide2x tells the core about. Fields marked "glide2x clears" are set by the core's
  * thunks and cleared by glide2x at every buffer swap.
+ * Version 5 (0.7.1): fs_want, fs_ready, fs_left, fs_right (menu panels sliding in from beside the 4:3 area).
  */
 #ifndef NBA99_STATS_H
 #define NBA99_STATS_H
 #include <stdint.h>
 
-#define NBA99_STATS_VERSION 4
+#define NBA99_STATS_VERSION 5
 
 typedef struct nba99_stats {
     uint32_t version;               /* NBA99_STATS_VERSION */
@@ -94,6 +95,12 @@ typedef struct nba99_stats {
                                        +4/+8 position, +12 shape), 0 = not hooked */
     volatile long mouse_pre;        /* 232: nba99core maps the game window's mouse messages as they leave
                                        the queue (pop-ups read them there); glide2x then only clamps */
+    /* 0.7.1: menu panels moving in from beside the 4:3 area */
+    volatile long fs_want;          /* 236: glide2x: game pixels beside the 4:3 area it can show (0 = none) */
+    volatile long fs_ready;         /* 240: core: this frame's strips are in fs_left / fs_right (glide2x clears) */
+    volatile long fs_left;          /* 244: core: two 640x480 565 pictures (over black, then over white), what is
+                                       at x -640..0 drawn at 0..640 */
+    volatile long fs_right;         /* 248: core: the same for what is at x 640..1280 */
 } nba99_stats;
 
 /* nba99_stats.markers bits */

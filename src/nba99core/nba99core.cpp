@@ -1009,6 +1009,7 @@ static HRESULT WINAPI h_DirectDrawCreate(GUID *g, void **out, void *outer)
 #include "savemap.inc"        /* shared save slots, each roster set's DEFAULT kept apart (0.6.0) */
 #include "detail.inc"         /* distance detail for players: full, auto, original (0.7.0) */
 #include "widescreen.inc"     /* widescreen: Hor+ 3D, names and edge arrows squeezed (0.7.0) */
+#include "feslide.inc"        /* 0.7.1: menu panels slide in from beside the 4:3 area */
 #include "markers.inc"        /* picture markers for glide2x: match 3D, 2D, HUD, front ends (0.7.0) */
 
 /* ------------------------------------------------------------------------- */
@@ -1213,6 +1214,7 @@ static void init(HINSTANCE self)
     savemap_setup(exe);
     markers_setup();
     widescreen_setup();
+    feslide_setup();
     detail_setup();
     reflkey_setup();
 #if NBA99_DEBUG

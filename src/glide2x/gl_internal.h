@@ -224,6 +224,7 @@ typedef struct {
     int cfg_ws;                 /* 0.7.0 [glide] Widescreen (Hor+ 3D at the window's aspect) */
     float cfg_ws_cap;           /* 0.7.0 [glide] WideCap: widest aspect drawn, 0 = the window's */
     int cfg_ws_fe;              /* 0.7.0 [glide] WideFrontEnd: the menus' 3D arena wide too */
+    int cfg_fe_slide;           /* 0.7.1 [glide] FrontEndSlide: the menus' 2D beside the 4:3 area */
     int cfg_ws_dim;             /* 0.7.0 [glide] WidePauseDim: % brightness of the kept match frame */
     int cfg_ws_hud;             /* 0.7.0 [glide] WideHud: edges (default) = the match HUD at the screen edges; centre = in the 4:3 area */
     int cfg_hud_probe;          /* 0.7.0 Debug [glide] HudProbe=1: log each new match HUD piece and take a screenshot */
