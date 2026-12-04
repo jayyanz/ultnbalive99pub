@@ -500,6 +500,9 @@ in the lock descriptor at 0x62AF2C, 1280-byte rows), so a panel showed only once
   pair (blended text edges keep their colour), drawn over the wide arena with alpha blending.
 - Not changed: EA's clipping and every entry that is not moving, so nothing the game keeps off-screen shows.
   Tried first and dropped: a wider locked picture (most of the draw list assumes 1280-byte rows).
+- 0.7.2: not drawn when Screen Transitions is off (Options; byte 0x67E4B4 0). Then `ferender_screenenter` /
+  `ferender_screenexit` start the step at 0, not 79, so a transition lasts one frame at its end place, which for
+  a leaving panel is x -640: the strips showed it for that frame.
 
 ## THRASH call log (thrash_log/, 3rash\voodoologa.dll, Debug)
 
@@ -754,8 +757,19 @@ on (Jordan keeps head K, face K and the base speech).
   (Kaiser sinc) with our echo (fixed-seed band-passed noise, RT60 2.2 s, wet energy = dry +0.2 dB); without it,
   the surname alone, cut from Reggie Jordan's own excited take after "Reggie" (JS_FB_CUT_AT, chosen by ear).
   Inputs checked by size and SHA-256.
+- **Skin tone (0.7.2):** headconv.inc `hc_tone_fix`, in `hc_bake` after the texture trace and before the median
+  cut. From the install's `DBDATA\PLAYERS.DBF` (else `ORIGDB`) COLOR and PLAYERPKG, the 99 faces of Jordan's
+  COLOR (5) are read from PLRDATA.VIV; learnt: the median R, G, B share per 8-level luminance band over the face
+  area (x 32-159, y 16-95; bands with under 200 texels interpolated) and the median of the bottom 8 rows (the join
+  to the neck). Each texel is scaled by the ramp colour at its Gaussian-smoothed luminance (sigma 4, radius 16,
+  edges held) over its smoothed colour, then given back its own luminance; the bottom 8 rows (feathered over 6
+  more) go to the edge colour. A second "Jordan's art:" log line gives the faces learnt from and the forehead,
+  cheeks, sides and bottom colours before and after. Not applied to head and face K (EA's own). Same result as
+  the research script, pixel for pixel (`installer/test/tonefix_test.cpp`, native and mingw).
 - **Repair:** `[rosters] JordanArt` (demo2000 or base) and `JordanIntro` (demo2001, surname or none) in
   nba99fix.ini record what was built; a repair without a demo keeps the files an earlier run made from it.
+  `JordanTone` (0.7.2) is 1 once the demo-built face has the skin tone fix: a repair without the demo gives a kept
+  face from an earlier version the fix once (`hc_tone_face`: decode, fix, our median cut again).
 - **Tests:** `installer/test/jordanspeech_test.cpp` (the arena entry: same bytes on two runs, takes decode) and
   `inst_run_test.sh ... DEMO2000_EXE DEMO2001_EXE` (heads byte-identical to the approved research heads, the
   portrait and arena entry as tested, kept by a repair without the demos, wrong demo files refused).

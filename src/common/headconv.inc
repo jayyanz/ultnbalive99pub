@@ -30,6 +30,12 @@
  *   The face: every texel of 99's layout (3 x 3 samples) is traced through the new high head onto the
  *   2000 surface and takes the colour of the 2000 face there; texels not reached come from an affine
  *   fit of the two layouts; then 256 colours by our own median cut.
+ *   0.7.2, skin tone: the demo's dark-skin faces are less red than 99's, so the traced face is moved to
+ *   the colours of 99's own faces of the same skin value (hc_tone_fix, before the median cut): from
+ *   PLAYERS.DBF COLOR and PLRDATA.VIV, the median R, G, B share per 8-level luminance band (face area) and
+ *   the bottom-edge colour (join to the neck) are learnt; each texel is scaled by the ramp colour over its
+ *   Gaussian-smoothed colour (sigma 4) with its own luminance kept, and the bottom 8 rows (feathered over
+ *   6 more) go to the edge colour.
  * Results match the research script's within floating-point and quantiser differences (the cloud
  * test reports how close). Uses malloc/free and math.h. Needs viv.inc, refpack.inc, filefix.inc.
  */
@@ -300,6 +306,8 @@ typedef struct {
     const unsigned char *p00; size_t p00_len;           /* demo demo\Art\INGAME\PLAYERS\plrdata.viv */
     const unsigned char *uhigh3r; size_t uhigh3r_len;   /* demo demo\Art\INGAME\ANIMS\uhigh3r.bin */
     const char *key;                                    /* demo key, e.g. "MIJORDA" */
+    const unsigned char *dbf; size_t dbf_len;           /* 0.7.2: 99 PLAYERS.DBF (COLOR, PLAYERPKG); NULL: no tone fix */
+    int color;                                          /* 0.7.2: the player's COLOR (Jordan 5) */
 } hc_inputs;
 
 #define HC_HEAD2_SIZE 19716u
@@ -695,7 +703,262 @@ static void hc_quantise(const unsigned char *rgb, int n, unsigned char *idx, uns
     free(px);
 }
 
-static int hc_bake(const hc_inputs *in, hc_state *st, const hc_lod *L, unsigned char *fsh, double *coverage, char *msg, size_t cap)
+/* ------------------------------------------------------------------ the skin tone (0.7.2) */
+#define HC_TB 8                     /* luminance band width */
+#define HC_TNB (256 / HC_TB)
+#define HC_TMIN 10                  /* fewest faces to learn from */
+static double hc_lum(const double *c) { return c[0] * .299 + c[1] * .587 + c[2] * .114; }
+/* hc_median (above) sorts, and takes the mean of the middle two when n is even, as numpy */
+
+/* a player face (192x96, 8-bit, 0x24 or 0x2A palette) to RGB bytes; 1 if good */
+static int hc_face_rgb(const unsigned char *b, size_t n, unsigned char *rgb)
+{
+    unsigned int img = 0, nxt, i, k;
+    const unsigned char *pal;
+    int pt;
+    if (n < 24 || memcmp(b, "SHPI", 4)) return 0;
+    for (i = 0; i < hc_u32(b + 8) && 16 + 8 * i + 8 <= n; i++)
+        if (!memcmp(b + 16 + 8 * i, "face", 4)) { img = hc_u32(b + 20 + 8 * i); break; }
+    if (!img) img = hc_u32(b + 20);
+    if (img + 16 + HC_FACE_W * HC_FACE_H > n || b[img] != 0x7B || b[img + 4] != HC_FACE_W || b[img + 5] || b[img + 6] != HC_FACE_H || b[img + 7]) return 0;
+    nxt = b[img + 1] | b[img + 2] << 8 | b[img + 3] << 16;
+    if (nxt < 16 + HC_FACE_W * HC_FACE_H || img + nxt + 16 > n) return 0;
+    pal = b + img + nxt + 16; pt = b[img + nxt];
+    if (!((pt == 0x24 && img + nxt + 16 + 768 <= n) || (pt == 0x2A && img + nxt + 16 + 1024 <= n))) return 0;
+    for (i = 0; i < HC_FACE_W * HC_FACE_H; i++) {
+        k = b[img + 16 + i];
+        if (pt == 0x24) { rgb[3 * i] = pal[3 * k]; rgb[3 * i + 1] = pal[3 * k + 1]; rgb[3 * i + 2] = pal[3 * k + 2]; }
+        else { rgb[3 * i] = pal[4 * k + 2]; rgb[3 * i + 1] = pal[4 * k + 1]; rgb[3 * i + 2] = pal[4 * k]; }
+    }
+    return 1;
+}
+
+/* the PLAYERPKG names (0KEY.FSH) of every player with this COLOR, without repeats; the count (-1: not a players table) */
+static int hc_dbf_faces(const unsigned char *d, size_t n, int color, char (*out)[16], int cap)
+{
+    unsigned int nrec, hl, rl, r, p, off = 1, oc = 0, op = 0, lc = 0, lp = 0;
+    int k = 0, j;
+    if (n < 32) return -1;
+    nrec = hc_u32(d + 4); hl = d[8] | d[9] << 8; rl = d[10] | d[11] << 8;
+    for (p = 32; p + 32 <= n && p < hl && d[p] != 0x0D; p += 32) {
+        if (!memcmp(d + p, "COLOR\0", 6)) { oc = off; lc = d[p + 16]; }
+        if (!memcmp(d + p, "PLAYERPKG\0", 10)) { op = off; lp = d[p + 16]; }
+        off += d[p + 16];
+    }
+    if (!oc || !op || lc < 1 || lp < 2 || lp > 15 || off > rl || (size_t)hl + (size_t)nrec * rl > n) return -1;
+    for (r = 0; r < nrec && k < cap; r++) {
+        const unsigned char *q = d + hl + (size_t)r * rl;
+        char name[16];
+        unsigned int i, m = 0;
+        if (*q == '*' || q[oc + lc - 1] != '0' + color) continue;
+        for (i = 0; i < lp && q[op + i] != ' ' && q[op + i]; i++) name[m++] = (char)q[op + i];
+        name[m] = 0;
+        if (m < 2) continue;
+        for (j = 0; j < k && !hc_ci_eq(out[j], name); j++) {}
+        if (j == k) strcpy(out[k++], name);
+    }
+    return k;
+}
+
+/* median colour of a region (rows y0..y1-1; columns x0..x1-1 and, if x2 < x3, x2..x3-1) */
+static void hc_region(const double *img, int y0, int y1, int x0, int x1, int x2, int x3, double *out)
+{
+    double *v = (double *)malloc(sizeof *v * HC_FACE_W * HC_FACE_H);
+    int c, x, y;
+    size_t m;
+    if (!v) { out[0] = out[1] = out[2] = 0; return; }
+    for (c = 0; c < 3; c++) {
+        m = 0;
+        for (y = y0; y < y1; y++)
+            for (x = 0; x < HC_FACE_W; x++)
+                if ((x >= x0 && x < x1) || (x >= x2 && x < x3)) v[m++] = img[(y * HC_FACE_W + x) * 3 + c];
+        out[c] = m ? hc_median(v, (int)m) : 0;
+    }
+    free(v);
+}
+static int hc_region_note(char *b, size_t cap, const char *name, const double *img, int y0, int y1, int x0, int x1, int x2, int x3)
+{
+    double c[3];
+    hc_region(img, y0, y1, x0, x1, x2, x3, c);
+    return HC_FMT(b, cap, "%s (%.0f, %.0f, %.0f) R/G %.2f", name, c[0], c[1], c[2], c[1] > 0 ? c[0] / c[1] : 0);
+}
+/* forehead, cheeks, sides and bottom, for the log */
+static void hc_tone_note(char *b, size_t cap, const double *img)
+{
+    size_t o = 0;
+    int r;
+    if (!cap) return;
+    b[0] = 0;
+    r = hc_region_note(b, cap, "forehead", img, 16, 26, 72, 120, 0, 0); if (r > 0 && (size_t)r < cap) o = (size_t)r;
+    if (o + 2 < cap) { b[o++] = ','; b[o++] = ' '; b[o] = 0; r = hc_region_note(b + o, cap - o, "cheeks", img, 40, 56, 56, 72, 120, 136); if (r > 0 && o + r < cap) o += (size_t)r; }
+    if (o + 2 < cap) { b[o++] = ','; b[o++] = ' '; b[o] = 0; r = hc_region_note(b + o, cap - o, "sides", img, 56, 80, 0, 24, 168, 192); if (r > 0 && o + r < cap) o += (size_t)r; }
+    if (o + 2 < cap) { b[o++] = ','; b[o++] = ' '; b[o] = 0; hc_region_note(b + o, cap - o, "bottom", img, 88, 96, 0, 192, 0, 0); }
+    b[cap - 1] = 0;
+}
+
+/* Gaussian blur, sigma 4, radius 16, edges held (as scipy gaussian_filter mode "nearest") */
+static void hc_blur(const double *in, double *out, double *tmp)
+{
+    enum { W = HC_FACE_W, H = HC_FACE_H, R = 16 };
+    double k[2 * R + 1], s = 0;
+    int i, x, y, c;
+    for (i = -R; i <= R; i++) { k[i + R] = exp(-0.5 * i * i / 16.0); s += k[i + R]; }
+    for (i = 0; i <= 2 * R; i++) k[i] /= s;
+    for (y = 0; y < H; y++)              /* down the columns first (axis 0), then along the rows */
+        for (x = 0; x < W; x++)
+            for (c = 0; c < 3; c++) {
+                double a = 0;
+                for (i = -R; i <= R; i++) { int yy = y + i < 0 ? 0 : y + i >= H ? H - 1 : y + i; a += k[i + R] * in[(yy * W + x) * 3 + c]; }
+                tmp[(y * W + x) * 3 + c] = a;
+            }
+    for (y = 0; y < H; y++)
+        for (x = 0; x < W; x++)
+            for (c = 0; c < 3; c++) {
+                double a = 0;
+                for (i = -R; i <= R; i++) { int xx = x + i < 0 ? 0 : x + i >= W ? W - 1 : x + i; a += k[i + R] * tmp[(y * W + xx) * 3 + c]; }
+                out[(y * W + x) * 3 + c] = a;
+            }
+}
+
+/*
+ * The tone fix on the traced face (rgb8, 192x96x3, changed in place). note gets a line for the log: the
+ * faces learnt from and the colours before and after, or why it was not done (then rgb8 is unchanged).
+ * 1 if done.
+ */
+static int hc_tone_fix(const hc_inputs *in, unsigned char *rgb8, char *note, size_t cap)
+{
+    enum { W = HC_FACE_W, H = HC_FACE_H, N = W * H, LX0 = 32, LX1 = 160, LY0 = 16, LY1 = 96, LN = (LX1 - LX0) * (LY1 - LY0) };
+    char (*names)[16] = NULL;
+    unsigned char *faces = NULL, *own;
+    double *img = NULL, *S = NULL, *tmp = NULL, *v = NULL, ramp[HC_TNB][3], edge[3], w[H];
+    int cnt[HC_TNB], ok[HC_TNB], nn, nf = 0, i, b, c, x, y, ok_n = 0;
+    size_t bn, pos[HC_TNB + 1];
+    const unsigned char *e;
+    char before[160], after[160];
+    if (cap) note[0] = 0;
+    if (!in->dbf || !in->p99) { HC_FMT(note, cap, "no players table; skin tone left as traced"); return 0; }
+    names = (char (*)[16])malloc(sizeof *names * 600);
+    if (!names) goto oom;
+    nn = hc_dbf_faces(in->dbf, in->dbf_len, in->color, names, 600);
+    if (nn < 0) { HC_FMT(note, cap, "PLAYERS.DBF not readable; skin tone left as traced"); free(names); return 0; }
+    faces = (unsigned char *)malloc((size_t)nn * N * 3 + 1);
+    img = (double *)malloc(sizeof *img * N * 3); S = (double *)malloc(sizeof *S * N * 3); tmp = (double *)malloc(sizeof *tmp * N * 3);
+    v = (double *)malloc(sizeof *v * ((size_t)nn * LN > (size_t)nn * W * 8 ? (size_t)nn * LN : (size_t)nn * W * 8) + 8);
+    if (!faces || !img || !S || !tmp || !v) goto oom;
+    for (i = 0; i < nn; i++) {
+        e = hc_entry(in->p99, in->p99_len, names[i], &bn, &own);
+        if (e && hc_face_rgb(e, bn, faces + (size_t)nf * N * 3)) nf++;
+        free(own);
+    }
+    if (nf < HC_TMIN) { HC_FMT(note, cap, "only %d COLOR %d faces in PLRDATA.VIV; skin tone left as traced", nf, in->color); goto out; }
+    /* the ramp: per luminance band, the median share of R, G and B (face area of every face) */
+    for (b = 0; b < HC_TNB; b++) cnt[b] = 0;
+    for (i = 0; i < nf; i++)
+        for (y = LY0; y < LY1; y++)
+            for (x = LX0; x < LX1; x++) {
+                const unsigned char *p = faces + ((size_t)i * N + y * W + x) * 3;
+                double px[3] = { (double)p[0], (double)p[1], (double)p[2] };
+                b = (int)(hc_lum(px) / HC_TB); if (b >= HC_TNB) b = HC_TNB - 1;
+                cnt[b]++;
+            }
+    pos[0] = 0;
+    for (b = 0; b < HC_TNB; b++) pos[b + 1] = pos[b] + cnt[b];
+    for (c = 0; c < 3; c++) {
+        size_t at[HC_TNB];
+        for (b = 0; b < HC_TNB; b++) at[b] = pos[b];
+        for (i = 0; i < nf; i++)
+            for (y = LY0; y < LY1; y++)
+                for (x = LX0; x < LX1; x++) {
+                    const unsigned char *p = faces + ((size_t)i * N + y * W + x) * 3;
+                    double px[3] = { (double)p[0], (double)p[1], (double)p[2] }, sum = px[0] + px[1] + px[2];
+                    b = (int)(hc_lum(px) / HC_TB); if (b >= HC_TNB) b = HC_TNB - 1;
+                    v[at[b]++] = px[c] / (sum > 1 ? sum : 1);
+                }
+        for (b = 0; b < HC_TNB; b++) { ok[b] = cnt[b] >= 200; ramp[b][c] = ok[b] ? hc_median(v + pos[b], cnt[b]) : 0; }
+    }
+    for (b = 0; b < HC_TNB; b++) ok_n += ok[b];
+    if (!ok_n) { HC_FMT(note, cap, "no skin colours learnt; skin tone left as traced"); goto out; }
+    for (b = 0; b < HC_TNB; b++) {          /* bands with too few texels: between their neighbours (held at the ends) */
+        int lo = b, hi = b;
+        if (ok[b]) continue;
+        while (lo >= 0 && !ok[lo]) lo--;
+        while (hi < HC_TNB && !ok[hi]) hi++;
+        for (c = 0; c < 3; c++)
+            ramp[b][c] = lo < 0 ? ramp[hi][c] : hi >= HC_TNB ? ramp[lo][c] : ramp[lo][c] + (ramp[hi][c] - ramp[lo][c]) * (b - lo) / (double)(hi - lo);
+    }
+    for (c = 0; c < 3; c++) {               /* the bottom-edge colour: the median of every face's bottom 8 rows */
+        size_t m = 0;
+        for (i = 0; i < nf; i++)
+            for (y = H - 8; y < H; y++)
+                for (x = 0; x < W; x++) v[m++] = faces[((size_t)i * N + y * W + x) * 3 + c];
+        edge[c] = hc_median(v, (int)m);
+    }
+    /* the fix */
+    for (i = 0; i < N * 3; i++) img[i] = rgb8[i];
+    hc_tone_note(before, sizeof before, img);
+    hc_blur(img, S, tmp);
+    for (y = 0; y < H; y++) w[y] = y >= H - 8 ? 1 : y >= H - 14 ? (y - (H - 14) + 1) / 7.0 : 0;
+    for (i = 0; i < N; i++) {
+        double *s = S + 3 * i, *o = img + 3 * i, L = hc_lum(s), xb = L / HC_TB - 0.5, sh[3], t[3], r[3], ls, lo2, lr, f, ww = w[i / W];
+        int k0;
+        if (xb < 0) xb = 0;
+        if (xb > HC_TNB - 1) xb = HC_TNB - 1;
+        k0 = (int)xb; f = xb - k0;
+        for (c = 0; c < 3; c++) sh[c] = k0 + 1 < HC_TNB ? ramp[k0][c] * (1 - f) + ramp[k0 + 1][c] * f : ramp[k0][c];
+        ls = hc_lum(sh);
+        for (c = 0; c < 3; c++) {
+            t[c] = sh[c] * (L / (ls > 1e-6 ? ls : 1e-6));
+            t[c] = t[c] * (1 - ww) + edge[c] * ww;
+            r[c] = o[c] * (t[c] / (s[c] > 1 ? s[c] : 1));
+        }
+        lr = hc_lum(r); lo2 = hc_lum(o);
+        for (c = 0; c < 3; c++) {
+            double k = r[c] * (lo2 / (lr > 1e-6 ? lr : 1e-6)), q = k * (1 - ww) + r[c] * ww;
+            tmp[3 * i + c] = q < 0 ? 0 : q > 255 ? 255 : q;
+        }
+    }
+    for (i = 0; i < N * 3; i++) { rgb8[i] = (unsigned char)floor(tmp[i] + 0.5); img[i] = rgb8[i]; }
+    hc_tone_note(after, sizeof after, img);
+    HC_FMT(note, cap, "skin tone moved to %d COLOR %d faces (edge %.0f, %.0f, %.0f): before %s; after %s", nf, in->color,
+           edge[0], edge[1], edge[2], before, after);
+    if (cap) note[cap - 1] = 0;
+    free(names); free(faces); free(img); free(S); free(tmp); free(v);
+    return 1;
+oom:
+    HC_FMT(note, cap, "out of memory; skin tone left as traced");
+out:
+    if (cap) note[cap - 1] = 0;
+    free(names); free(faces); free(img); free(S); free(tmp); free(v);
+    return 0;
+}
+
+/* 256 colours, written in the player face form (as filefix.inc FF_FACE writes); idx: 192x96 scratch */
+static void hc_face_write(const unsigned char *rgb8, unsigned char *idx, unsigned char *fsh)
+{
+    memset(fsh, 0, FF_FACE_SIZE);
+    memcpy(fsh, "SHPI", 4); ff_le32(fsh + 4, FF_FACE_SIZE); ff_le32(fsh + 8, 1); memcpy(fsh + 12, "GIMX", 4);
+    memcpy(fsh + 16, "face", 4); ff_le32(fsh + 20, 24);
+    fsh[24] = 0x7B; fsh[25] = 0x10; fsh[26] = 0x48; fsh[28] = HC_FACE_W; fsh[30] = HC_FACE_H;
+    fsh[18472] = 0x24; fsh[18476] = 255; fsh[18478] = 1; fsh[18480] = 255;
+    hc_quantise(rgb8, HC_FACE_W * HC_FACE_H, idx, fsh + 18488);
+    memcpy(fsh + 40, idx, HC_FACE_W * HC_FACE_H);
+}
+
+/*
+ * 0.7.2: the tone fix on a face an earlier installer built from the demo (a repair without the demo).
+ * fsh: FF_FACE_SIZE bytes, rewritten in place when done. note as hc_tone_fix. 1 if done.
+ */
+static int hc_tone_face(const hc_inputs *in, unsigned char *fsh, size_t n, char *note, size_t cap)
+{
+    unsigned char rgb[HC_FACE_W * HC_FACE_H * 3], idx[HC_FACE_W * HC_FACE_H];
+    if (n != FF_FACE_SIZE || !hc_face_rgb(fsh, n, rgb)) { HC_FMT(note, cap, "the face file is not as expected; left as it is"); if (cap) note[cap - 1] = 0; return 0; }
+    if (!hc_tone_fix(in, rgb, note, cap)) return 0;
+    hc_face_write(rgb, idx, fsh);
+    return 1;
+}
+
+static int hc_bake(const hc_inputs *in, hc_state *st, const hc_lod *L, unsigned char *fsh, double *coverage, char *msg, size_t cap,
+                   char *tone, size_t tcap)
 {
     enum { W = HC_FACE_W, H = HC_FACE_H, SS = 3 };
     char name[32];
@@ -809,14 +1072,13 @@ static int hc_bake(const hc_inputs *in, hc_state *st, const hc_lod *L, unsigned 
             }
     }
     *coverage = (double)covered / (W * H);
-    /* 256 colours, written in the player face form (as filefix.inc FF_FACE writes) */
-    memset(fsh, 0, FF_FACE_SIZE);
-    memcpy(fsh, "SHPI", 4); ff_le32(fsh + 4, FF_FACE_SIZE); ff_le32(fsh + 8, 1); memcpy(fsh + 12, "GIMX", 4);
-    memcpy(fsh + 16, "face", 4); ff_le32(fsh + 20, 24);
-    fsh[24] = 0x7B; fsh[25] = 0x10; fsh[26] = 0x48; fsh[28] = W; fsh[30] = H;
-    fsh[18472] = 0x24; fsh[18476] = 255; fsh[18478] = 1; fsh[18480] = 255;
-    hc_quantise(rgb8, W * H, idx, fsh + 18488);
-    memcpy(fsh + 40, idx, W * H);
+    /* 0.7.2: the demo's skin colours to 99's for this COLOR (tone gets the log line; left as traced if it cannot be done) */
+    {
+        char t[600];
+        hc_tone_fix(in, rgb8, t, sizeof t);
+        if (tone && tcap) { strncpy(tone, t, tcap - 1); tone[tcap - 1] = 0; }
+    }
+    hc_face_write(rgb8, idx, fsh);
     ok = 1;
 done:
     free(own); free(face); free(acc); free(cnt); free(rgb8);
@@ -825,9 +1087,11 @@ done:
 
 /*
  * The whole conversion. out2: HC_HEAD2_SIZE bytes, out3: HC_HEAD3_SIZE, out0: FF_FACE_SIZE. msg gets
- * a line for the log (pairs, coverage) or the reason it failed. 1 if good.
+ * a line for the log (pairs, coverage) or the reason it failed; tone (may be NULL) a line on the skin tone
+ * fix (0.7.2). 1 if good.
  */
-static int hc_convert(const hc_inputs *in, unsigned char *out2, unsigned char *out3, unsigned char *out0, char *msg, size_t cap)
+static int hc_convert(const hc_inputs *in, unsigned char *out2, unsigned char *out3, unsigned char *out0, char *msg, size_t cap,
+                      char *tone, size_t tcap)
 {
     hc_state *st = (hc_state *)calloc(1, sizeof *st);
     hc_lod *hi = (hc_lod *)calloc(1, sizeof *hi), *lo = (hc_lod *)calloc(1, sizeof *lo);
@@ -843,7 +1107,7 @@ static int hc_convert(const hc_inputs *in, unsigned char *out2, unsigned char *o
     for (i = 0; i < m->n; i++) { st->ju[i] = m->u[i]; st->jv[i] = m->v[i]; }
     if (!hc_do_lod(in, st, 1, out2, HC_HEAD2_SIZE, hi, msg, cap)) goto done;
     if (!hc_do_lod(in, st, 0, out3, HC_HEAD3_SIZE, lo, msg, cap)) goto done;
-    if (!hc_bake(in, st, hi, out0, &cov, msg, cap)) goto done;
+    if (!hc_bake(in, st, hi, out0, &cov, msg, cap, tone, tcap)) goto done;
     HC_FMT(msg, cap, "converted with %d players who have a head in both games; %.0f%% of the face traced through the head", st->np, cov * 100);
     ok = 1;
 done:

@@ -161,6 +161,10 @@
 ; without a demo keeps what was built from it. The game does not read these.
 ;JordanArt=
 ;JordanIntro=
+; JordanTone (0.7.2): 1 when the face built from the 2000 demo has had its skin
+; colours moved to 99's (done once; a repair of an older install does it to the
+; kept face).
+;JordanTone=
 
 ;@debug
 [thrashlog]
