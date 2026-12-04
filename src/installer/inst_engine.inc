@@ -107,6 +107,7 @@ struct inst_job {
     int nfiles, cfiles;
     int step_base, step_span;   /* progress: this step's share of 1000 */
     const char *jordan_art, *jordan_intro;      /* what Jordan's files were built from, for the ini */
+    const char *jordan_tone;                    /* 0.7.2: "1" when his demo-built face has the skin tone fix */
 };
 
 static void il(inst_job *j, const char *fmt, ...)
@@ -771,13 +772,13 @@ static int inst_jordan_art(inst_job *j)
 {
     size_t dn = 0, pn = 0, un = 0;
     unsigned char *demo = fs_read(j->demo2000, &dn), *p00 = NULL, *uh = NULL, *out2 = NULL, *out3 = NULL, *out0 = NULL, *port = NULL;
-    unsigned char *p99 = NULL, *hi = NULL, *mn = NULL;
-    size_t p99n = 0, hin = 0, mnn = 0, q = 0, en;
+    unsigned char *p99 = NULL, *hi = NULL, *mn = NULL, *dbf = NULL;
+    size_t p99n = 0, hin = 0, mnn = 0, dbfn = 0, q = 0, en;
     zip_archive z;
     zip_entry e;
     hc_inputs in;
     const unsigned char *pe;
-    char msg[240] = "";
+    char msg[240] = "", tone[600] = "";
     int ok = 0;
     if (!demo || !zip_open(&z, demo, dn)) { il(j, "Jordan's art: the 2000 demo cannot be read."); goto done; }
     while (zip_next(&z, &q, &e)) {
@@ -790,6 +791,8 @@ static int inst_jordan_art(inst_job *j)
     p99 = inst_dest_read(j, "ART\\INGAME\\PLAYERS\\PLRDATA.VIV", &p99n);
     hi = inst_dest_read(j, "ART\\INGAME\\ANIMS\\HIGH3R.BIN", &hin);
     mn = inst_dest_read(j, "ART\\INGAME\\ANIMS\\MAIN3R.BIN", &mnn);
+    dbf = inst_dest_read(j, "DBDATA\\PLAYERS.DBF", &dbfn);           /* 0.7.2: COLOR of every player, for the skin tone */
+    if (!dbf) dbf = inst_dest_read(j, "ORIGDB\\PLAYERS.DBF", &dbfn);
     out2 = (unsigned char *)malloc(HC_HEAD2_SIZE); out3 = (unsigned char *)malloc(HC_HEAD3_SIZE);
     out0 = (unsigned char *)malloc(FF_FACE_SIZE); port = (unsigned char *)malloc(J2K_PORTRAIT_SIZE);
     if (!p00 || !uh || !p99 || !hi || !mn || !out2 || !out3 || !out0 || !port) { il(j, "Jordan's art: a file is missing or out of memory."); goto done; }
@@ -797,15 +800,40 @@ static int inst_jordan_art(inst_job *j)
     memset(&in, 0, sizeof in);
     in.p99 = p99; in.p99_len = p99n; in.high3r = hi; in.high3r_len = hin; in.main3r = mn; in.main3r_len = mnn;
     in.p00 = p00; in.p00_len = pn; in.uhigh3r = uh; in.uhigh3r_len = un; in.key = "MIJORDA";
+    in.dbf = dbf; in.dbf_len = dbfn; in.color = 5;   /* Jordan is COLOR 5 (the shipped roster) */
     il(j, "Jordan's art: converting his head from the 2000 demo (a few seconds)...");
-    if (!hc_convert(&in, out2, out3, out0, msg, sizeof msg)) { il(j, "Jordan's art: head conversion failed (%s).", msg); goto done; }
+    if (!hc_convert(&in, out2, out3, out0, msg, sizeof msg, tone, sizeof tone)) { il(j, "Jordan's art: head conversion failed (%s).", msg); goto done; }
     il(j, "Jordan's art: %s.", msg);
+    il(j, "Jordan's art: %s.", tone);
+    j->jordan_tone = strncmp(tone, "skin tone moved", 15) ? "0" : "1";
     if (!inst_put(j, INST_J_HEAD2, out2, HC_HEAD2_SIZE) || !inst_put(j, INST_J_HEAD3, out3, HC_HEAD3_SIZE) ||
         !inst_put(j, INST_J_FACE, out0, FF_FACE_SIZE) || !inst_put(j, INST_J_PORT, port, J2K_PORTRAIT_SIZE)) goto done;
     il(j, "Jordan's art: head (two detail levels), face and portrait from the 2000 demo written.");
     ok = 1;
 done:
-    free(demo); free(p00); free(uh); free(p99); free(hi); free(mn); free(out2); free(out3); free(out0); free(port);
+    free(demo); free(p00); free(uh); free(p99); free(hi); free(mn); free(dbf); free(out2); free(out3); free(out0); free(port);
+    return ok;
+}
+
+/* 0.7.2: the skin tone fix on the face kept from an earlier run (built from the demo before 0.7.2). 1 if done */
+static int inst_jordan_tone_kept(inst_job *j)
+{
+    size_t fn = 0, p99n = 0, dbfn = 0;
+    unsigned char *face = inst_dest_read(j, INST_J_FACE, &fn), *p99 = inst_dest_read(j, "ART\\INGAME\\PLAYERS\\PLRDATA.VIV", &p99n);
+    unsigned char *dbf = inst_dest_read(j, "DBDATA\\PLAYERS.DBF", &dbfn);
+    hc_inputs in;
+    char tone[600] = "";
+    int ok = 0;
+    if (!dbf) dbf = inst_dest_read(j, "ORIGDB\\PLAYERS.DBF", &dbfn);
+    if (!face || !p99) { il(j, "Jordan's art: the kept face or PLRDATA.VIV cannot be read; skin tone left as it is."); goto done; }
+    memset(&in, 0, sizeof in);
+    in.p99 = p99; in.p99_len = p99n; in.dbf = dbf; in.dbf_len = dbfn; in.color = 5;
+    if (!hc_tone_face(&in, face, fn, tone, sizeof tone)) { il(j, "Jordan's art (kept face): %s.", tone); goto done; }
+    if (!inst_put(j, INST_J_FACE, face, fn)) goto done;
+    il(j, "Jordan's art (kept face): %s.", tone);
+    ok = 1;
+done:
+    free(face); free(p99); free(dbf);
     return ok;
 }
 
@@ -848,14 +876,15 @@ done:
    head K, face K and the jersey-number arena call. 0 only on a write error */
 static int inst_jordan(inst_job *j)
 {
-    char old_art[32] = "", old_intro[32] = "", p[FS_MAXPATH];
+    char old_art[32] = "", old_intro[32] = "", old_tone[8] = "", p[FS_MAXPATH];
     int keep_art, keep_intro;
     size_t n;
     unsigned char *t;
     fs_join(p, sizeof p, j->dest, "nba99fix.ini");
     if (j->repair && (t = fs_read(p, &n)) != NULL) {
         char *z = (char *)realloc(t, n + 1);
-        if (z) { z[n] = 0; inst_ini_get(z, "JordanArt", old_art, sizeof old_art); inst_ini_get(z, "JordanIntro", old_intro, sizeof old_intro); free(z); }
+        if (z) { z[n] = 0; inst_ini_get(z, "JordanArt", old_art, sizeof old_art); inst_ini_get(z, "JordanIntro", old_intro, sizeof old_intro);
+                 inst_ini_get(z, "JordanTone", old_tone, sizeof old_tone); free(z); }
         else free(t);
     }
     keep_art = !j->demo2000[0] && !strcmp(old_art, "demo2000") && inst_dest_file(j, INST_J_HEAD2) && inst_dest_file(j, INST_J_HEAD3) &&
@@ -864,10 +893,13 @@ static int inst_jordan(inst_job *j)
     /* base files: head K, face K (not over art an earlier run built from the 2000 demo), play-by-play */
     /* play-by-play (k_jordanbase 3, 4) always; the base head and face (0 to 2) only when nothing better is there */
     if (!inst_fixes_run(j, k_jordanbase + 3, JORDANBASE_COUNT - 3)) return 0;
-    j->jordan_art = "base";
+    j->jordan_art = "base"; j->jordan_tone = "0";
     if (j->demo2000[0] && inst_jordan_art(j)) j->jordan_art = "demo2000";
-    else if (keep_art) { il(j, "Jordan's art: kept the head, face and portrait built from the 2000 demo earlier."); j->jordan_art = "demo2000"; }
-    else {
+    else if (keep_art) {
+        il(j, "Jordan's art: kept the head, face and portrait built from the 2000 demo earlier.");
+        j->jordan_art = "demo2000";
+        j->jordan_tone = strcmp(old_tone, "1") ? (inst_jordan_tone_kept(j) ? "1" : "0") : "1";
+    } else {
         if (!inst_fixes_run(j, k_jordanbase, 3)) return 0;
         il(j, j->demo2000[0] ? "Jordan's art: Create Player head and face K instead." : "Jordan's art: Create Player head and face K, no portrait (no 2000 demo given).");
     }
@@ -982,6 +1014,7 @@ static int inst_ini(inst_job *j)
     free(t);
     if (o && j->jordan_art) { char *o2 = inst_ini_set(o, "JordanArt", j->jordan_art); free(o); o = o2; }
     if (o && j->jordan_intro) { char *o2 = inst_ini_set(o, "JordanIntro", j->jordan_intro); free(o); o = o2; }
+    if (o && j->jordan_tone) { char *o2 = inst_ini_set(o, "JordanTone", j->jordan_tone); free(o); o = o2; }
     if (!o || !fs_write(p, o, strlen(o))) { free(o); il(j, "Cannot write nba99fix.ini."); return 0; }
     free(o);
     il(j, "nba99fix.ini: %s, roster set %s.", had ? "your settings kept" : "made from nba99fix.ini.default", v);

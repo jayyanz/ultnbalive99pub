@@ -18,7 +18,7 @@
 /* bitmap pointer (descriptor 0x62AE9C +0x20) is pointed at the scratch for  */
 /* each pass (same 1280-byte rows). glide2x shows the columns beside the 4:3 */
 /* area from them. Nothing that is not moving is drawn there, so nothing the */
-/* game parks off-screen shows.                                              */
+/* game parks off-screen shows. Not when screen transitions are off (0.7.2). */
 /* ------------------------------------------------------------------------- */
 static_assert(offsetof(nba99_stats, fs_want) == 236 && offsetof(nba99_stats, fs_right) == 248, "fs offsets");
 
@@ -53,6 +53,10 @@ extern "C" void fs_passes(void)
     int i, n;
     long ty = *(volatile long *)(uintptr_t)0x0066D91Cu;
     if (!g_stats.fs_want || g_stats.fs_ready || !*(volatile long *)(uintptr_t)0x0061386Cu) return;
+    /* 0.7.2: screen transitions off (Options; byte [0x67E4B4] 0): ferender_screenenter / screenexit start the step
+       at 0, not 79, so the moving group is drawn once at its end place. For an exit that is x -640 (or +640), which
+       the strips would show for that one frame. Nothing moves, so nothing to show. */
+    if (!*(volatile uint8_t *)(uintptr_t)0x0067E4B4u) return;
     if (ty != 0 && ty != 1 && ty != 5 && ty != 6 && ty != 10 && ty != 11) return;   /* sideways only */
     if (*stride != 1280 || *(volatile uint32_t *)(uintptr_t)0x0062AF2Cu != *ptr || *(volatile uint32_t *)(uintptr_t)0x0062AEA0u != 640 ||
         *(volatile uint32_t *)(uintptr_t)0x0062AEA4u != 480) return;

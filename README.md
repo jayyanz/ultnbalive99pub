@@ -5,7 +5,7 @@ with a 16-bit setup program that no longer runs on 64-bit Windows. This project 
 current PCs without changing any of its files: a launcher and a set of DLLs sit next to the game and fix it
 in memory as it runs.
 
-Release 0.7.1: the game runs as shipped on Windows 10 and 11, with our own sound driver, fast loading from
+Release 0.7.2: the game runs as shipped on Windows 10 and 11, with our own sound driver, fast loading from
 network drives, smooth 60 fps matches, modern gamepads with rumble, two roster sets (the shipped rosters
 with Michael Jordan, and EA's patch rosters with the players it left out), a portable installer, our
 settings in the game's own menus, and in 0.7 sharper 3D (anti-aliasing, texture filtering, full player
@@ -28,7 +28,8 @@ detail) and widescreen.
   and the arrows to off-screen players keep their shape. The pause menu and the other screens entered from a
   match show the arena wide behind them, like the main menu. In the 3-Point
   Shootout's split screen each half gets the wider view. Aspects up to 21:9 by default. Since 0.7.1 menu panels
-  that slide in or out sideways do so all the way from the screen edge, not from the edge of the 4:3 centre.
+  that slide in or out sideways do so all the way from the screen edge, not from the edge of the 4:3 centre
+  (with Screen Transitions off in the game's Options, nothing is drawn beside the centre, as the menus do not move).
 - **Picture quality (0.7):** 4x multisample anti-aliasing by default (2x and 8x, alpha to coverage for
   cut-out textures, and supersampling at 1.5x to 4x as options); 16x anisotropic texture filtering for the 3D
   (with Original, Point, Bilinear, Trilinear and lower anisotropic settings), while text, menus and the HUD keep
@@ -192,6 +193,12 @@ the game's own files and, if you give them to the installer, your copies of EA's
 | Arena announcer, plain calls | "Michael Jordan", joined from the same announcer's "Michael" (Michael Stewart) and "Jordan" (Reggie Jordan) | The same |
 | Arena announcer, excited call | "Jordan", from Reggie Jordan's excited call | NBA Live 2001 demo: "Michael ... Jordan", with the arena echo of NBA Live 99's calls |
 
+Since 0.7.2 the face from the 2000 demo is given the skin colours of NBA Live 99's own players of the same skin
+tone (the 2000 demo's darker faces are less red than 99's, so his face looked grey beside his arms and neck). The
+colours are learnt at install from your own game files. **If you installed with the 2000 demo before 0.7.2, run
+the 0.7.2 installer over your game folder (a repair) to update his face;** the demo is not needed again, and your
+saves and settings are kept.
+
 The demos are checked by size and SHA-256 and read as they are (nothing is unpacked to disk). Jordan is in
 the shipped set's Bulls and East All-Stars; in the patch set he is a free agent (see above), and EA's
 Roster Player stays on the patch set's East All-Stars.
@@ -225,7 +232,7 @@ The game then fills the team with its staff players. Two of them, Rob Krajcarski
 their names spelt wrongly in EA's speech files, so the commentators only gave their numbers; a correctly
 named copy of your own speech files fixes that (made at install, nothing shipped).
 
-## Known limitations in 0.7.1
+## Known limitations in 0.7.2
 
 - The installer reads a disc's data track only as the first track (as on the NBA Live 99 disc); .mdf/.mds,
   .nrg and other image formats are not read (mount them, or convert them to .iso).
