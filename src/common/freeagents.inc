@@ -63,6 +63,15 @@ static int fa_blank(const uint8_t *r, const fa_field *f)
     return 1;
 }
 
+/* 0.7.3: is the text field exactly s (padded with spaces or zeros)? */
+static int fa_text_is(const uint8_t *r, const fa_field *f, const char *s)
+{
+    uint32_t i, n = (uint32_t)strlen(s);
+    if (n > f->len || memcmp(r + f->off, s, n)) return 0;
+    for (i = n; i < f->len; i++) if (r[f->off + i] != ' ' && r[f->off + i] != 0) return 0;
+    return 1;
+}
+
 /* is the key (padded ID7 bytes) in the table's live records? */
 static int fa_has_key(const uint8_t *b, const rdb_table *t, const fa_field *id7, const uint8_t *key)
 {

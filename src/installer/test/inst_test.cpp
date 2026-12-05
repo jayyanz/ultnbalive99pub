@@ -36,8 +36,8 @@ NBA99_C_BEGIN
 #include "../inst_engine.inc"
 
 static const char *g_data_dir, *g_rel_dir;
-static unsigned char *g_cache[2];
-static size_t g_cache_n[2];
+static unsigned char *g_cache[3];
+static size_t g_cache_n[3];
 static char g_list[8192];
 static unsigned char *g_files[64];
 static size_t g_files_n[64];
@@ -55,7 +55,8 @@ static int list_cb(const char *name, int is_dir, void *ctx)
 static void tlog(inst_job *j, const char *line) { (void)j; printf("%s\n", line); }
 static const unsigned char *tdata(inst_job *j, const char *name, size_t *n)
 {
-    int k = !strcmp(name, "nba99_jordan.dat") ? 0 : !strcmp(name, "nba99_cutplayers.dat") ? 1 : -1;
+    int k = !strcmp(name, "nba99_jordan.dat") ? 0 : !strcmp(name, "nba99_cutplayers.dat") ? 1 :
+            !strcmp(name, "nba99_jordan_allstar.dat") ? 2 : -1;
     char p[FS_MAXPATH];
     if (!strcmp(name, INST_OURS_LIST)) {
         if (!g_list[0]) fs_list(g_rel_dir, list_cb, (void *)"");

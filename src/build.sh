@@ -61,13 +61,13 @@ build() {   # $1 = Main or Debug
     fi
     cp third_party/CRT-SHADERS-LICENSE.txt $O/              # MIT notice for the CRT shaders in glide2x.dll
     python3 tools/make_ini.py common/nba99fix.ini.in $V > $O/nba99fix.ini.default   # never nba99fix.ini (user settings)
-    # The installer, last: everything it installs is built into it (RCDATA 101/102 our roster data,
+    # The installer, last: everything it installs is built into it (RCDATA 101/102/104 our roster data,
     # 103 the list of our release files, 200 + n the file on line n), so it needs nothing next to it.
     res NBALive99Setup.exe "NBA Live 99 portable installer" 1
     (cd $O && find . -type f | sed 's|^\./||' | sort) > $B/ourfiles.lst
     printf '1 24 "%s"\n' "$SRC/installer/installer.manifest" >> $B/NBALive99Setup.exe.rc   # RT_MANIFEST: asInvoker
-    printf '101 RCDATA "%s"\n102 RCDATA "%s"\n103 RCDATA "%s"\n' "$SRC/nba99db/out/nba99_jordan.dat" \
-        "$SRC/nba99db/out/nba99_cutplayers.dat" "$B/ourfiles.txt" >> $B/NBALive99Setup.exe.rc
+    printf '101 RCDATA "%s"\n102 RCDATA "%s"\n103 RCDATA "%s"\n104 RCDATA "%s"\n' "$SRC/nba99db/out/nba99_jordan.dat" \
+        "$SRC/nba99db/out/nba99_cutplayers.dat" "$B/ourfiles.txt" "$SRC/nba99db/out/nba99_jordan_allstar.dat" >> $B/NBALive99Setup.exe.rc
     : > $B/ourfiles.txt; N=200
     while read -r f; do
         printf '%s\r\n' "$(echo "$f" | tr '/' '\\')" >> $B/ourfiles.txt

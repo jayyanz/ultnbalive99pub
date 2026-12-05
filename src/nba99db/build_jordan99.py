@@ -2,7 +2,10 @@
 
 Input   research/jordan99.json   public facts, season figures and our choices, with sources
 Output  out/nba99_jordan.dat     NBA99ADD v1 (rosterdat.py), applied by the installer to the
-                                 shipped set's dbdata and origdb (the patch set is not changed)
+                                 shipped set's dbdata and origdb
+        out/nba99_jordan_allstar.dat  0.7.3: the same PLAYERS MODIFY for record 505 only (no CAREER),
+                                 applied to the patch set's origdb after the free agent exchange,
+                                 when 505 is still EA's Roster Player there
         out/jordan99_review.csv  every value written, with its source
 
 Sections:
@@ -105,10 +108,17 @@ def build():
 
     os.makedirs(OUT, exist_ok=True)
     R.save([sec_p, sec_c], os.path.join(OUT, 'nba99_jordan.dat'))
+    # 0.7.3: the patch set's East All-Stars record 505 (EA's Roster Player there too); Jordan himself
+    # reaches the patch set as a free agent through the exchange, which runs first
+    allstar = [r for pid, r in zip(d['slots'], precs) if int(pid) == 505]
+    if len(allstar) != 1:
+        raise SystemExit('no record 505 in the slots')
+    R.save([R.Section('PLAYERS.DBF', R.OP_MODIFY, 'PLAYERID', allstar, mask)], os.path.join(OUT, 'nba99_jordan_allstar.dat'))
     with open(os.path.join(OUT, 'jordan99_review.csv'), 'w', newline='', encoding='utf-8') as f:
         w = csv.writer(f)
         w.writerow(['table', 'operation', 'field', 'value', 'source or note'])
         w.writerows(review)
+    print('nba99_jordan_allstar.dat: PLAYERS MODIFY 505 (%d fields)' % len(names))
     print('nba99_jordan.dat: PLAYERS MODIFY %d records (%d fields), CAREER REPLACE %d rows; '
           'regular %d G %d PTS, playoffs %d G %d PTS' % (len(precs), len(names), len(crecs),
                                                          tr['G'], tr['PTS'], tp['G'], tp['PTS']))
