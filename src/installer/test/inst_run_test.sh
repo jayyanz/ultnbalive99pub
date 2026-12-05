@@ -79,9 +79,12 @@ PY
 # then the free agent exchange (each set gets the other's players it lacks)
 (cd "$SRC/nba99db" && python3 dbtool.py exchange "$T/py/so" "$T/py/po" "$T/py/x" > /dev/null)
 for f in PLAYERS CAREER; do cp "$T/py/x/shipped/$f.DBF" "$T/py/so/"; cp "$T/py/x/patch/$f.DBF" "$T/py/po/"; done
+# 0.7.3: then Jordan on the patch set's East All-Stars (record 505)
+(cd "$SRC/nba99db" && python3 dbtool.py apply "$DAT/nba99_jordan_allstar.dat" "$T/py/po" > /dev/null)
 for f in "$T"/py/so/*.DBF; do cmp "$f" "$I/rosters/shipped/origdb/$(basename "$f")"; done
 for f in "$T"/py/po/*.DBF; do cmp "$f" "$I/rosters/patch/origdb/$(basename "$f")"; done
 grep -q "Shipped origdb, free agents from the patch set: added" "$I/logs/install.log" && grep -q "Patch origdb, free agents from the shipped set: added" "$I/logs/install.log"
+grep -q "Patch origdb, East All-Stars, PLAYERS.DBF: modified 1 records" "$I/logs/install.log"
 for f in PLAYERS CAREER TEAMS; do cmp "$I/rosters/patch/origdb/$f.DBF" "$I/rosters/patch/dbdata/$f.DBF"; cmp "$I/rosters/shipped/origdb/$f.DBF" "$I/rosters/shipped/dbdata/$f.DBF"; done
 echo "installs: same files from a folder, .iso, .bin/.cue and Mode 2 .img; roster sets match the Python reference"
 # repair: working tables, saves and settings kept; origdb and missing files rebuilt
@@ -96,6 +99,21 @@ cmp "$I/rosters/shipped/origdb/PLAYERS.DBF" "$T/py/so/PLAYERS.DBF"
 [ -f "$I/ART/INGAME/MISC/POTATO.VIV" ] && [ -f "$I/ART/INGAME/PLAYERS/update/2MIJORDA.bin" ] && [ -f "$I/rosters/patch/saves/000/save.dat" ]
 grep -q "^Mine=1" "$I/nba99fix.ini" && grep -q "^Set=patch" "$I/nba99fix.ini"
 echo "repair: working tables, saves and settings kept; starting tables and missing files rebuilt"
+# 0.7.3: Jordan is on the patch set's East All-Stars (505) and still a patch set free agent
+python3 -I - "$SRC/nba99db" "$I/rosters/patch/origdb/PLAYERS.DBF" "$I/rosters/shipped/origdb/PLAYERS.DBF" <<'PY'
+import sys; sys.path.insert(0, sys.argv[1]); import dbf99
+def recs(path):
+    t = dbf99.read(path); g = lambda r, f: t.get(r, f)
+    return [{f: g(r, f) for f in ('PLAYERID', 'NAME', 'FNAME', 'NUMBER', 'TEAM', 'ID7', 'PLAYERPKG', 'COLOR')} for r in t.records if r[0:1] != b'*']
+p, s = recs(sys.argv[2]), recs(sys.argv[3])
+a = [r for r in p if str(r['PLAYERID']) == '505']
+fa = [r for r in p if r['ID7'] == 'MIJORDA' and str(r['TEAM']) == '29']
+s505 = [r for r in s if str(r['PLAYERID']) == '505']
+assert len(a) == 1 and a[0]['NAME'] == 'Jordan' and a[0]['FNAME'] == 'Michael' and str(a[0]['NUMBER']) == '23' and str(a[0]['TEAM']) == '30', a
+assert len(fa) == 1, fa
+assert {k: v for k, v in a[0].items()} == {k: v for k, v in s505[0].items()}, (a, s505)
+print('patch set: Jordan on the East All-Stars (505, as shipped 505) and a free agent (PLAYERID %s)' % fa[0]['PLAYERID'])
+PY
 # a second repair, of the shipped set this time: our files written again, the set switched
 run "$T/disc.iso" "$I" "$R" shipped || { cat "$T/log"; exit 1; }
 grep -q "Wrote our 8 release files" "$T/log" && grep -q "^Set=shipped" "$I/nba99fix.ini" && grep -q "ours glide2x.dll" "$I/glide2x.dll"

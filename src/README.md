@@ -719,12 +719,18 @@ our release files (one name per line), 200 + n the file on line n. So it needs n
   `nba99fix.ini.default` with `[rosters] Set` filled in.
 - **Roster sets:** `rosters\shipped\origdb` = disc ORIGDB + the patch's SEASONA.DBF + nba99_jordan.dat;
   `rosters\shipped\dbdata` = disc DBDATA + nba99_jordan.dat; `rosters\patch\origdb` = disc ORIGDB + the patch's
-  origdb tables + nba99_cutplayers.dat; `rosters\patch\dbdata` = disc DBDATA with the 11 tables "reset rosters"
+  origdb tables + nba99_cutplayers.dat (+ nba99_jordan_allstar.dat after the exchange, 0.7.3); `rosters\patch\dbdata` = disc DBDATA with the 11 tables "reset rosters"
   copies (0x6161AC) taken from that origdb; each set's `saves`. Then the free agent exchange
   (common/freeagents.inc, reference nba99db/freeagents.py): each set's origdb (and shipped dbdata) gets the
   other set's players it lacks as free agents (team 29), copied from the user's tables as built so far, with
   new PLAYERIDs under 1000 (the game numbers its own new players from 1000, SE_GetNextPlayerID 0x4D4A60); then every free agent's ROSTERPOS is renumbered in name order (the game lists free agents by it). The game's own DBDATA and ORIGDB are as EA's patch
   leaves them (used when no set is chosen).
+- **0.7.3, Jordan on the patch set's East All-Stars:** `nba99_jordan_allstar.dat` (RCDATA 104) is the PLAYERS MODIFY
+  of `nba99_jordan.dat` for record 505 alone (no CAREER rows, as every All-Star duplicate). Applied to the patch
+  origdb after the free agent exchange, so the ID7 `MIJORDA` on 505 does not keep Jordan (shipped 303) out of the
+  patch set's free agents (the exchange skips keys the target has on any team), and only when record 505 is EA's
+  Roster Player (NAME "Player", FNAME "Roster") or already ours; otherwise logged and skipped. Patch 505 then equals
+  shipped 505 byte for byte. A repair rebuilds the patch origdb with it and keeps the patch dbdata.
 - **Repair** (the same run over an install, including one made by the README steps of 0.1.0 to 0.4.0, or the
   installer run from inside a game folder): game files, origdb folders and our files are rebuilt; DBDATA
   and the sets' dbdata are kept if they have their tables; saves are never touched; `nba99fix.ini` keeps every
@@ -778,7 +784,7 @@ on (Jordan keeps head K, face K and the base speech).
 
 Python tools and our own data (public facts and fitted values only): `dbtool.py` (dump, diff, apply, info,
 layout), `build_jordan99.py` and `build_cutplayers99.py` write `out/nba99_jordan.dat` and
-`out/nba99_cutplayers.dat` (NBA99ADD v1, see common/rosterdb.inc). `freeagents.py` (0.5.1) is the free agent
+`out/nba99_cutplayers.dat` (NBA99ADD v1, see common/rosterdb.inc), and (0.7.3) `out/nba99_jordan_allstar.dat`. `freeagents.py` (0.5.1) is the free agent
 exchange between the sets, a rule with no data (`dbtool.py exchange`). `test/run_test.sh` checks the C++ applier
 and the C++ exchange (common/freeagents.inc, test/fa_test.cpp) against the Python ones byte for byte. Details in nba99db/README.md.
 

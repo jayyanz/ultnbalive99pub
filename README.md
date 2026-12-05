@@ -5,7 +5,7 @@ with a 16-bit setup program that no longer runs on 64-bit Windows. This project 
 current PCs without changing any of its files: a launcher and a set of DLLs sit next to the game and fix it
 in memory as it runs.
 
-Release 0.7.2: the game runs as shipped on Windows 10 and 11, with our own sound driver, fast loading from
+Release 0.7.3: the game runs as shipped on Windows 10 and 11, with our own sound driver, fast loading from
 network drives, smooth 60 fps matches, modern gamepads with rumble, two roster sets (the shipped rosters
 with Michael Jordan, and EA's patch rosters with the players it left out), a portable installer, our
 settings in the game's own menus, and in 0.7 sharper 3D (anti-aliasing, texture filtering, full player
@@ -138,7 +138,7 @@ later adds them).
 | Set | What it is | Folder |
 |---|---|---|
 | `shipped` | The 1998-99 rosters on the disc, made before the 1998 lockout: no 1998 rookies. Michael Jordan plays for Chicago and the East All-Stars in place of EA's "Roster Player". | `rosters\shipped` |
-| `patch` | EA's v1.1 rosters (February 1999, after the lockout), with the 1998 rookies, plus 12 players the patch left out (below). | `rosters\patch` |
+| `patch` | EA's v1.1 rosters (February 1999, after the lockout), with the 1998 rookies, plus 12 players the patch left out (below). Since 0.7.3 Michael Jordan also plays for the East All-Stars in place of EA's "Roster Player". | `rosters\patch` |
 
 Each set has its own `dbdata` and `origdb` folders and its own current rosters, so trades and edits in one set
 never touch the other, and "reset rosters" in the game goes back to that set's own starting rosters. Saved
@@ -200,8 +200,12 @@ the 0.7.2 installer over your game folder (a repair) to update his face;** the d
 saves and settings are kept.
 
 The demos are checked by size and SHA-256 and read as they are (nothing is unpacked to disk). Jordan is in
-the shipped set's Bulls and East All-Stars; in the patch set he is a free agent (see above), and EA's
-Roster Player stays on the patch set's East All-Stars.
+the shipped set's Bulls and East All-Stars. In the patch set he is a free agent (see above) and, since 0.7.3,
+he is on the East All-Stars in place of EA's Roster Player there, with the same details as in the shipped set
+(EA's ratings for that record kept; the Bulls are as EA's patch has them). This is in the patch set's starting
+rosters: **an install made before 0.7.3 shows it after "reset rosters" in the game with the patch set chosen,
+or after a fresh install;** running the 0.7.3 installer over your folder updates the starting rosters but keeps
+your current rosters and saves as they are.
 
 ### Players added to the patch set
 
@@ -232,7 +236,7 @@ The game then fills the team with its staff players. Two of them, Rob Krajcarski
 their names spelt wrongly in EA's speech files, so the commentators only gave their numbers; a correctly
 named copy of your own speech files fixes that (made at install, nothing shipped).
 
-## Known limitations in 0.7.2
+## Known limitations in 0.7.3
 
 - The installer reads a disc's data track only as the first track (as on the NBA Live 99 disc); .mdf/.mds,
   .nrg and other image formats are not read (mount them, or convert them to .iso).

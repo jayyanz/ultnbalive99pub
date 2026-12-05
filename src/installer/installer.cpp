@@ -4,7 +4,7 @@
  * One plain window: the NBA Live 99 disc or image, EA's v1.1 patch, the folder to install to,
  * and the roster set to start with. The work itself is in inst_engine.inc (shared with the
  * cloud test); this file is the window and a worker thread. Everything we install is built into
- * the exe, so it needs nothing next to it: RCDATA 101 and 102 are the roster data files (from
+ * the exe, so it needs nothing next to it: RCDATA 101, 102 and 104 are the roster data files (from
  * src/nba99db), 103 the list of our release files (one name per line), and 200 + n the file on
  * line n of that list. build.sh makes them.
  *
@@ -90,6 +90,7 @@ static const unsigned char *ui_data(inst_job *j, const char *name, size_t *n)
     if (!strcmp(name, "nba99_jordan.dat")) return res_get(101, n);
     if (!strcmp(name, "nba99_cutplayers.dat")) return res_get(102, n);
     if (!strcmp(name, INST_OURS_LIST)) return res_get(103, n);
+    if (!strcmp(name, "nba99_jordan_allstar.dat")) return res_get(104, n);
     for (i = 0; inst_ours_name(j, i, line, sizeof line); i++)
         if (inst_same(line, name)) return res_get(200 + i, n);
     return NULL;

@@ -447,7 +447,7 @@ static int inst_check(inst_job *j)
     if (!ok) return 0;
     /* our roster data */
     {
-        static const char *const dats[] = { "nba99_jordan.dat", "nba99_cutplayers.dat", NULL };
+        static const char *const dats[] = { "nba99_jordan.dat", "nba99_cutplayers.dat", "nba99_jordan_allstar.dat", NULL };
         for (i = 0; dats[i]; i++) {
             rdb_section sec[RDB_MAXSEC];
             char msg[200];
@@ -658,6 +658,29 @@ static int tables_exchange(inst_job *j, inst_tables *ts, inst_tables *from, cons
     return r == RDB_CHANGED || r == RDB_UNCHANGED;
 }
 
+/* 0.7.3: is record 505 of the PLAYERS table EA's Roster Player (NAME "Player", FNAME "Roster") or already our
+   Jordan (a table this step ran on)? 1 if so; why not in msg otherwise */
+static int tables_505_ok(inst_tables *ts, char *msg, size_t cap)
+{
+    inst_table *t = tables_find(ts, "PLAYERS.DBF");
+    rdb_table ti;
+    fa_field pid, nm, fn;
+    uint32_t i;
+    int n = 0, ok = 0;
+    msg[0] = 0;
+    if (!t || !rdb_table_info(t->buf, (uint32_t)t->len, &ti) || !fa_find(t->buf, &ti, "PLAYERID", &pid) ||
+        !fa_find(t->buf, &ti, "NAME", &nm) || !fa_find(t->buf, &ti, "FNAME", &fn)) { RDB_FMT(msg, cap, "PLAYERS.DBF not readable"); return 0; }
+    for (i = 0; i < ti.count; i++) {
+        const uint8_t *u = t->buf + ti.hlen + (size_t)i * ti.rlen;
+        if (u[0] == '*' || fa_num(u, &pid) != 505) continue;
+        n++;
+        ok = (fa_text_is(u, &nm, "Player") && fa_text_is(u, &fn, "Roster")) || (fa_text_is(u, &nm, "Jordan") && fa_text_is(u, &fn, "Michael"));
+    }
+    if (n != 1) { RDB_FMT(msg, cap, "%d records with PLAYERID 505", n); return 0; }
+    if (!ok) { RDB_FMT(msg, cap, "record 505 is not EA's Roster Player"); return 0; }
+    return 1;
+}
+
 static int inst_rosters(inst_job *j)
 {
     inst_tables disc_o, disc_d, so, sd, po, pd, s0, p0;
@@ -679,6 +702,13 @@ static int inst_rosters(inst_job *j)
         !tables_copy(&p0, &po, "PLAYERS.DBF") || !tables_copy(&p0, &po, "CAREER.DBF")) goto done;
     if (!tables_exchange(j, &so, &p0, "Shipped origdb, free agents from the patch set") ||
         !tables_exchange(j, &po, &s0, "Patch origdb, free agents from the shipped set")) goto done;
+    /* 0.7.3: Jordan on the patch set's East All-Stars too (record 505, EA's Roster Player there), after the
+       exchange so his ID7 there does not stop him joining the patch set as a free agent */
+    {
+        char why[120];
+        if (tables_505_ok(&po, why, sizeof why)) { if (!tables_apply(j, &po, "nba99_jordan_allstar.dat", "Patch origdb, East All-Stars")) goto done; }
+        else il(j, "Patch origdb, East All-Stars: %s; Jordan not added there.", why);
+    }
     if (!tables_write(j, &so, "rosters\\shipped\\origdb")) goto done;
     if (inst_keep_dbdata(j, "rosters\\shipped\\dbdata")) il(j, "Shipped dbdata: kept (your current rosters and seasons).");
     else {
@@ -701,7 +731,7 @@ static int inst_rosters(inst_job *j)
     if (!fs_mkdirs(p)) goto done;
     fs_join(p, sizeof p, j->dest, "rosters\\patch\\saves");
     if (!fs_mkdirs(p)) goto done;
-    il(j, "Roster sets ready: rosters\\shipped (with Michael Jordan) and rosters\\patch (with the 12 added players); each set has the other's players as free agents.");
+    il(j, "Roster sets ready: rosters\\shipped (with Michael Jordan) and rosters\\patch (with the 12 added players and Jordan on the East All-Stars); each set has the other's players as free agents.");
     ok = 1;
 done:
     tables_free(&disc_o); tables_free(&disc_d); tables_free(&so); tables_free(&sd); tables_free(&po); tables_free(&pd);

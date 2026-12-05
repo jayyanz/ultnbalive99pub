@@ -11,7 +11,7 @@ applies them to the user's own tables on the user's machine.
 | `rosterdat.py` | Our roster data files (NBA99ADD v1): writer, reader and the Python reference applier (APPEND, MODIFY, REPLACE; each safe to repeat). |
 | `dbtool.py` | `dump`, `diff`, `apply`, `info`, `layout`, `exchange` (run it with no arguments for help). |
 | `freeagents.py` | The free agent exchange (0.5.1): each set gets the other set's players it lacks as free agents. A rule, no data; the installer's C++ is `common/freeagents.inc`. |
-| `build_jordan99.py` | `out/nba99_jordan.dat` and `out/jordan99_review.csv` from `research/jordan99.json`. |
+| `build_jordan99.py` | `out/nba99_jordan.dat`, `out/nba99_jordan_allstar.dat` (0.7.3) and `out/jordan99_review.csv` from `research/jordan99.json`. |
 | `build_cutplayers99.py` | `out/nba99_cutplayers.dat` and `out/cutplayers99_review.csv`: the 12 cut players as free agents in the patch set. |
 | `research/cutplayers99.json` | The 12 players' bio, draft, college, 1998-99 jersey and NBA seasons to 1997-98, with sources. |
 | `research/cutplayers99_values.json` | Their ratings, codes, skin tone, OVERALLRTG and D block: resulting values only, fitted locally (the fitting code is not in the repo). |
@@ -20,12 +20,14 @@ applies them to the user's own tables on the user's machine.
 
 `out/` is generated (`*.dat` and `*.csv` are never committed); the release build makes the data files.
 
-## Jordan (shipped set only)
+## Jordan (shipped set; and the patch set's East All-Stars since 0.7.3)
 - PLAYERS MODIFY on 303 (Chicago) and 505 (East All-Stars): 58 fields (bio, draft, ID7 / PLAYERPKG / L_PORT =
   `MIJORDA`, 1997-98 regular season and playoffs, starts). EA's ratings, team, flags and the D block stay.
 - CAREER REPLACE on 303: 13 rows, 1984-85 to 1997-98 (no 1993-94), playoff starts = playoff games.
 - Checks in the builder: points = 2 x FGM + 3PM + FTM every season, made never above attempted, totals
   930 G / 29,277 PTS (regular, to 1997-98) and 179 G / 5,987 PTS (playoffs).
+- `nba99_jordan_allstar.dat` (0.7.3): the same PLAYERS MODIFY for 505 alone, for the patch set (applied by the
+  installer after the free agent exchange, when 505 is EA's Roster Player there).
 
 ## Cut players (patch set only)
 - PLAYERS APPEND, PLAYERID 638 to 649 in surname order, team 29 (Free Agents), filled the way EA's patch filled
