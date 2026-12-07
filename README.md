@@ -75,6 +75,19 @@ A later release is planned to add multiplayer.
 **Unofficial.** Not affiliated with or endorsed by Electronic Arts. You need your own copy of the
 game. No EA code, data or art is included in this project or its downloads.
 
+## Screenshots
+
+![A match in widescreen](https://jayyanz.github.io/shots/nbalive99/match-widescreen.jpg)
+*A match in widescreen, captured at 3840x2160.*
+
+| | |
+|---|---|
+| ![A dunk with the CRT filter](https://jayyanz.github.io/shots/nbalive99/dunk-crt.jpg) | ![Controller setup with the CRT filter](https://jayyanz.github.io/shots/nbalive99/controller-setup-crt.jpg) |
+| *A dunk, with the CRT filter.* | *Controller setup, with the CRT filter.* |
+
+![Player of the game screen in widescreen](https://jayyanz.github.io/shots/nbalive99/player-of-the-game-widescreen.jpg)
+*Player of the game, in widescreen at 3840x2160.*
+
 ## Requirements
 
 - Windows 10 or 11 (also runs under Wine).
